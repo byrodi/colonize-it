@@ -134,6 +134,28 @@ class DispatchTests(unittest.TestCase):
                 self.assertTrue(result["error"])
                 self.assertFalse(result["quota_exhausted"])
 
+    def test_codex_sandbox_is_scoped_to_named_workers_and_process(self):
+        with ColonizeEngine(self.root, auto_dispatch=False, codex_full_access_for=("audit",)) as eng, patch.object(
+            CodexAdapter, "run_turn", return_value=dict(ok=True, output="Test", events=[])
+        ) as run:
+            for name in ("audit", "audit2"):
+                eng.colonize("add", name=name, backend="codex", brief="Test")
+                eng.run_wave(name)
+                req = run.call_args.args[0]
+                self.assertEqual(req["codex_full_access"], name == "audit")
+                for resume in (False, True):
+                    cmd, _ = CodexAdapter().build_command(dict(
+                        req, is_resume=resume, session_id="da21a244-584d-433f-bc48-e28edfa87211"
+                    ), launcher=["codex"])
+                    self.assertEqual(cmd[cmd.index("--sandbox")+1],
+                                     "danger-full-access" if name == "audit" else "workspace-write")
+                    self.assertEqual("--add-dir" in cmd, name != "audit")
+                    self.assertEqual("features.prefer_mxc=true" in cmd, os.name == "nt" and name != "audit")
+                    if resume:
+                        self.assertLess(cmd.index("--sandbox"), cmd.index("resume"))
+        with ColonizeEngine(self.root, auto_dispatch=False) as eng:
+            self.assertFalse(eng.codex_full_access_for)
+
     def test_failed_script_post_is_visible(self):
         with ColonizeEngine(self.root, auto_dispatch=False) as eng:
             eng.colonize("add", name="ant", backend="script",

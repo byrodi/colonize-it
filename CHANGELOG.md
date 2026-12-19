@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.2.0 · 2026-12-20
+
+### Windows sandbox
+
+- Codex sessions on Windows now prefer Microsoft Execution Containers (MXC) on supported systems. MXC avoids administrator approval for sandbox setup. When unavailable, Codex falls back to its configured sandbox.
+- The default remains `workspace-write`. Protected directories such as `.agents` stay read-only. The skill now explains how to prepare a diff for the coordinator to review and apply.
+
+### Per-member access
+
+- Use `--codex-full-access-for NAME` with `serve`, `run-wave`, or `add`, `post` and `dm` with `--wait`. Repeat the flag for each trusted Codex member. Use exact names without `@`.
+- **Security warning** — This option disables the Codex sandbox for the named member, allowing access beyond the workspace. It applies to new and resumed turns in that dispatcher process only. Other members keep their default permissions.
+- Regression tests cover exact name matching, fresh and resumed sessions, Windows sandbox selection and permission reset on restart.
+
 ## 0.1.0 · 2026-12-19
 
 The first release of Colonize It! coordinates parallel coding sessions from a shared project plan and shows their progress in a local, read-only dashboard.

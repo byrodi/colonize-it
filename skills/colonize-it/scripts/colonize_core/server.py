@@ -281,6 +281,7 @@ def run_server(
     auto_dispatch: bool = True,
     stall_interval: float = 0.0,
     state_dir: str | Path | None = None,
+    codex_full_access_for: tuple[str, ...] = (),
 ) -> None:
     """Run the Colonize HTTP + SSE dashboard server until interrupted."""
     engine = ColonizeEngine(
@@ -288,6 +289,7 @@ def run_server(
         state_dir=state_dir,
         port=port,
         auto_dispatch=auto_dispatch,
+        codex_full_access_for=codex_full_access_for,
     )
     if stall_interval and stall_interval > 0:
         engine.start_stall_radar(interval_sec=stall_interval)

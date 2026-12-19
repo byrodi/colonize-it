@@ -463,6 +463,7 @@ class ColonyDispatcher:
             "member": member,
             "prompt": prompt,
             "directive_text": claim["directive_text"],
+            "codex_full_access": backend == "codex" and name in self.engine.codex_full_access_for,
             "workspace_path": str(member["workspace_path"]),
             "is_resume": bool(member.get("session_id")),
             "session_id": member.get("session_id"),

@@ -75,11 +75,13 @@ class ColonizeEngine:
         state_dir: str | Path | None = None,
         port: int = 8765,
         auto_dispatch: bool = True,
+        codex_full_access_for: tuple[str, ...] = (),
     ) -> None:
         self.workspace_dir = Path(workspace_dir).resolve()
         self.state_dir = Path(state_dir).resolve() if state_dir is not None else (self.workspace_dir / ".colonize")
         self.port = int(port)
         self.auto_dispatch = bool(auto_dispatch)
+        self.codex_full_access_for = frozenset(codex_full_access_for)
 
         self.store = ColonizeStore(self.workspace_dir, self.state_dir)
         self._cond = threading.Condition()

@@ -1,6 +1,6 @@
 [project]
 name = "colonize-it"
-version = "0.1.0"
+version = "0.2.0"
 description = "Portable local campaign runner and read-only Overview"
 requires-python = ">=3.11"
 readme = "README.md"

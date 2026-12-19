@@ -29,6 +29,12 @@ Resolve this file's directory as SKILL and the user's project as ROOT. Use absol
 4. Choose low for bounded checks, medium for implementation and high for difficult diagnosis or review. Use --backend to constrain the provider, --model to pin a model. Inspect the actual selection in status because adjacent tiers may substitute. Use --workspace-mode worktree for a Git worktree or branch for a clone. Both start at HEAD. Default inherit shares files. Preserve others' work. Review and integrate isolated changes before retiring units. The kill command removes their isolated workspace.
 5. Without a running server, run `CI run-wave` for pending work or --wait on add or post. Use `CI read --sector "*" --since 0 --no-advance`, `CI wait --viewer general --since N --timeout 30` and `CI transcript index --full` as needed.
 
+## Protected project files
+
+Codex starts with workspace-write. Before delegating edits under .agents, .codex, or .git, check whether the target is protected. Prefer having workers prepare a diff in a writable directory and having the authorized coordinator review and apply it. Never run generated scripts blindly. If a worker reports this blocker, resolve the access issue before retrying and ask the worker to verify the integrated files.
+
+Only when the user explicitly authorizes unsandboxed execution for a trusted Codex worker, pass `--codex-full-access-for NAME` to the process dispatching the turn (serve, run-wave, or add/post/dm with --wait). Repeat for each exact name without @. This grants access beyond the workspace for every turn dispatched for that name during this process. Prefer a single run-wave when possible. Keep reviewers sandboxed.
+
 ## Board
 
 Send one report with `CI post --sender index --sector search --text "@inspector [captured] Fixed ranking, 12 tests passed"`. Put mentions first. Use @#search for subscribers. Refer to evidence by #seq. Use --text-file or --stdin for multiline reports. A blocked unit sends `@general [stalled] reason and needed decision`. End the unit turn after posting. Only @general closes the campaign with an unaddressed [captured] after checking results and unresolved risks.

@@ -252,6 +252,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     # serve
     p_serve = sub.add_parser("serve", parents=[sub_common], help="Start localhost HTTP + SSE Colonize UI server.")
+    for dispatch in (p_serve, p_wave, p_add, p_post, p_dm):
+        dispatch.add_argument(
+            "--codex-full-access-for", action="append", default=[], metavar="NAME",
+            help="Disable the Codex sandbox for this exact member in this process only. "
+                 "Repeat for multiple trusted members. Requires --wait on add/post/dm.",
+        )
     p_serve.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1).")
     p_serve.add_argument("--port", "-p", type=int, default=8765, help="Bind port (default: 8765).")
     p_serve.add_argument("--no-auto-dispatch", action="store_true", help="Disable automatic background soldier dispatch.")
@@ -288,6 +294,11 @@ def main(argv: list[str] | None = None) -> int:
         state_dir = os.environ.get("COLONIZE_STATE_DIR") or None
     as_json = bool(args.json)
     cmd = args.command
+    trusted = tuple(getattr(args, "codex_full_access_for", ()))
+    if trusted and cmd not in ("serve", "run-wave") and not getattr(args, "wait", False):
+        parser.error("--codex-full-access-for requires serve, run-wave or --wait")
+    if trusted and getattr(args, "no_auto_dispatch", False):
+        parser.error("--codex-full-access-for requires auto dispatch")
 
     if cmd == "serve":
         run_server(
@@ -296,13 +307,15 @@ def main(argv: list[str] | None = None) -> int:
             port=args.port,
             auto_dispatch=not args.no_auto_dispatch,
             stall_interval=args.stall_interval,
+            codex_full_access_for=trusted,
             state_dir=state_dir,
         )
         return 0
 
     needs_dispatch = cmd == "run-wave" or bool(getattr(args, "wait", False))
     try:
-        with ColonizeEngine(workspace_dir=workspace_dir, state_dir=state_dir, auto_dispatch=needs_dispatch) as engine:
+        with ColonizeEngine(workspace_dir=workspace_dir, state_dir=state_dir, auto_dispatch=needs_dispatch,
+                            codex_full_access_for=trusted) as engine:
             if cmd == "init":
                 if args.title:
                     engine.colonize("title", caller="general", title=args.title)

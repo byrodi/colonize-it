@@ -363,9 +363,15 @@ class CodexAdapter(BaseAdapter):
 
         # Sandbox and working directory are exec options, before the resume
         # subcommand. Otherwise a resumed CLI can revert to read-only access.
-        cmd = [*exe_prefix, "exec", "--sandbox", "workspace-write",
-               "--add-dir", str(Path(req.get("state_dir") or workspace_path).resolve()),
-               "-C", workspace_path]
+        if req.get("codex_full_access") is True:
+            cmd = [*exe_prefix, "exec", "--sandbox", "danger-full-access"]
+        else:
+            cmd = [*exe_prefix, "exec", "--sandbox", "workspace-write",
+                   "--add-dir", str(Path(req.get("state_dir") or workspace_path).resolve())]
+            if os.name == "nt":
+                # Prefer native isolation without admin provisioning on supported Windows hosts.
+                cmd.extend(["-c", "features.prefer_mxc=true"])
+        cmd.extend(["-C", workspace_path])
         if use_resume:
             cmd.extend(["resume", "--all"])
         cmd.extend(["--json", "--skip-git-repo-check"])
