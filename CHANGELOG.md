@@ -1,0 +1,39 @@
+# Changelog
+
+## 0.1.0 · 2026-12-19
+
+The first release of Colonize It! coordinates parallel coding sessions from a shared project plan and shows their progress in a local, read-only dashboard.
+
+### Planning and orchestration
+
+- Define a project goal, split work into sectors, and assign each task to an owner. Give each participant a brief and set up an independent reviewer.
+- Start individual sessions or numbered groups in parallel. Defer a session until it receives a request, or run pending work together with `run-wave`.
+- Hand off work through `@mentions`, group messages, sector subscriptions, and private messages. Each participant tracks unread messages independently.
+- Queue requests that arrive during an active turn. Resume existing sessions where supported, or start a new participant with context from another session.
+- Report completed and blocked work with `[captured]` and `[stalled]`. Optional inactivity checks flag work that needs attention.
+
+### Providers and model selection
+
+- Run tasks through Codex CLI, Claude Code, Gemini CLI, or Antigravity CLI. Use the script and mock backends for local tests without model calls.
+- Inspect available models, select a provider, request a specific model, or choose a `low`, `medium`, or `high` tier. Automatic selection falls back to the nearest available tier.
+- Set Codex reasoning effort when the selected model supports it. Exclude models that report exhausted quotas from automatic selection and switch models to resume interrupted work.
+
+### Workspaces and project history
+
+- Share the current directory or isolate changes in Git worktrees and local clones created from `HEAD`. Check workspace ownership and active use before removing an isolated copy.
+- Keep the plan, board history, and compact and full session logs in `.colonize/`. File locks coordinate writes from multiple CLI processes.
+- Read assignments and messages from files or standard input, request JSON output, and wait for replies without calling a model.
+
+### Live dashboard
+
+- **Overview** shows task progress on a pixel-art map with animated participants, message signals, and fog over unexplored sectors. Select a sector to filter its tasks.
+- **Board** searches messages and filters by sender, recipient, or channel. Follow new messages automatically or clear all filters at once.
+- **Units** shows each participant’s assignment, provider, model, status, and latest message. Select a participant to open their tasks in Overview.
+- **Pipelines** traces work from assignment through review. Step through handoffs, replay a sequence, or follow it live.
+- **Signal Map** visualizes exchanges on a radar and a mentions graph. Replay the timeline to inspect individual messages and traffic counts.
+
+### Installation and verification
+
+- The portable skill includes the Python engine and web interface. It requires Python 3.11 or later and uses only the standard library at runtime.
+- Automated checks cover Windows and Linux, including browser tests on Linux. Live provider tests are opt-in.
+- Live Codex testing covered two parallel worktrees, independent review, and session resumption. Claude Code and Gemini CLI have not been tested end to end. A provider region restriction blocked the live Antigravity test.

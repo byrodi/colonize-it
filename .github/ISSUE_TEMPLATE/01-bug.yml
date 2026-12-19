@@ -1,0 +1,42 @@
+name: Bug report
+description: Report a reproducible problem with orchestration, installation or the dashboard.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search [existing issues](https://github.com/byrodi/colonize-it/issues) first. For security concerns, follow the [security policy](https://github.com/byrodi/colonize-it/blob/main/SECURITY.md).
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the expected and actual behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include a minimal request or command, workspace mode, and any relevant dashboard tab. Use sample data.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Commit or version
+      description: Run git rev-parse --short HEAD in the Colonize It checkout.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Include your OS, Python version, provider CLI and version, and browser if relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Redacted output
+      description: Remove secrets, paths and private messages. Do not upload your .colonize directory.
+      render: shell
