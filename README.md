@@ -171,6 +171,8 @@ After installation, open a new CLI session in the project you want to work on.
 
 ## Model selection
 
+![Low, Medium and High tier workers alongside the Coordinator](.github/images/crew.gif)
+
 | Tier | Typical tasks |
 | --- | --- |
 | `low` | Preparing data, making small edits, checking a single condition |
