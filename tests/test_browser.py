@@ -211,7 +211,9 @@ class BrowserTests(unittest.TestCase):
         self.eng.swarm("add", name="builder", backend="script", auto_start=False, brief="Build")
         self.eng.swarm("plan", goal={"title":"Status updates", "line":"Check live changes"}, tasks={"builder":"Build"},
                        sectors=[dict(id="new", title="New site", tasks=["builder"])])
-        p.wait_for_selector("svg text:text-is('NOT STARTED · 0/1')")
+        # The add event may render a new thread before the plan replaces the previous goal.
+        p.wait_for_selector("#swarm-title:text-is('Swarm It! · Status updates')")
+        p.wait_for_selector(".build-map [data-filter-team='all'] text:text-is('NOT STARTED · 0/1')")
         self.assertEqual(p.locator(".anthill").count(), 2)
         self.assertEqual(p.locator(".build-map [data-filter-team='all'] .map-caption text").all_text_contents(),
                          ["Goal", "NOT STARTED · 0/1"])
