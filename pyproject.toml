@@ -1,7 +1,7 @@
 [project]
-name = "colonize-it"
-version = "0.4.0"
-description = "Portable local campaign runner and read-only Overview"
+name = "swarm-it"
+version = "0.5.0"
+description = "Coordinate parallel coding sessions and track progress on a live pixel-art map."
 requires-python = ">=3.11"
 readme = "README.md"
 dependencies = []
@@ -10,9 +10,9 @@ dependencies = []
 packages = []
 
 [tool.setuptools.data-files]
-"skills/colonize-it" = ["skills/colonize-it/SKILL.md"]
-"skills/colonize-it/scripts" = ["skills/colonize-it/scripts/colonize.py"]
-"skills/colonize-it/scripts/adapters" = ["skills/colonize-it/scripts/adapters/*.py"]
-"skills/colonize-it/scripts/colonize_core" = ["skills/colonize-it/scripts/colonize_core/*.py"]
-"skills/colonize-it/ui" = ["skills/colonize-it/ui/*.html", "skills/colonize-it/ui/*.css", "skills/colonize-it/ui/*.js"]
-"skills/colonize-it/ui/assets" = ["skills/colonize-it/ui/assets/*.svg"]
+"skills/swarm-it" = ["skills/swarm-it/SKILL.md"]
+"skills/swarm-it/scripts" = ["skills/swarm-it/scripts/swarm.py"]
+"skills/swarm-it/scripts/adapters" = ["skills/swarm-it/scripts/adapters/*.py"]
+"skills/swarm-it/scripts/swarm_core" = ["skills/swarm-it/scripts/swarm_core/*.py"]
+"skills/swarm-it/ui" = ["skills/swarm-it/ui/*.html", "skills/swarm-it/ui/*.css", "skills/swarm-it/ui/*.js"]
+"skills/swarm-it/ui/assets" = ["skills/swarm-it/ui/assets/*.svg"]

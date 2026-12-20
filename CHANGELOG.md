@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.5.0 · 2026-12-20
+
+### Swarm It!
+
+- **Breaking change.** Install `skills/swarm-it` and invoke `$swarm-it`. The CLI is now `scripts/swarm.py` inside the skill. New projects use `.swarm-it/`. Previous boards remain untouched and require the [colonize-it branch](https://github.com/byrodi/swarm-it/tree/colonize-it).
+- Follow the goal and threads on a pixel-art map. Workers use hammers and shovels, sleep between turns and reveal more terrain as work progresses.
+- See task status in Overview and Members. Follow handoffs in Pipelines and replay messages in Graph.
+- Run `python examples/bank_demo.py` from the repository to explore all five statuses with 25 members. Add `--full` for 50 members.
+
+### Fixes
+
+- Keep unrelated reviews out of thread pipelines and show the actual sender and recipient of a handoff.
+- Recognize reviewers by role. Clear the review indicator on reassignment and apply blocker reports to their sender.
+- Keep addressed completion reports from closing the entire project. Respect worker roles when names resemble monitor names.
+
 ## v0.4.0 · 2026-12-20
 
 ### Board

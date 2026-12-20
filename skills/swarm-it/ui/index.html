@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Swarm It! | Overview</title>
+  <link rel="icon" type="image/svg+xml" href="./assets/logo.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <section class="swarm-header">
+      <div class="swarm-title-row">
+        <span class="swarm-title-icon" id="swarm-title-icon" aria-hidden="true"></span>
+        <h1 class="swarm-title" id="swarm-title">Swarm It!</h1>
+        <span class="live-badge" id="live-badge"><span class="dot"></span>Live</span>
+      </div>
+      <nav class="tab-strip" role="tablist">
+        <button type="button" class="tab-btn is-active" data-tab="overview" role="tab">Overview</button>
+        <button type="button" class="tab-btn" data-tab="comms" role="tab">Board <span class="tab-count" id="tab-comms-count">0</span></button>
+        <button type="button" class="tab-btn" data-tab="members" role="tab">Members <span class="tab-count" id="tab-members-count">0</span></button>
+        <button type="button" class="tab-btn" data-tab="pipelines" role="tab">Pipelines <span class="tab-count" id="tab-pipelines-count">0</span></button>
+        <button type="button" class="tab-btn" data-tab="graph" role="tab">Graph</button>
+      </nav>
+    </section>
+
+    <main class="main-content">
+      <section class="tab-panel is-active" id="panel-overview" role="tabpanel"></section>
+      <section class="tab-panel" id="panel-comms" role="tabpanel"></section>
+      <section class="tab-panel" id="panel-members" role="tabpanel"></section>
+      <section class="tab-panel" id="panel-pipelines" role="tabpanel"></section>
+      <section class="tab-panel" id="panel-graph" role="tabpanel"></section>
+    </main>
+  </div>
+
+  <!-- Read-only modal shell (keyboard shortcuts) -->
+  <div class="modal-backdrop" id="modal-backdrop">
+    <div class="modal-card" id="modal-card" role="dialog" aria-modal="true"></div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

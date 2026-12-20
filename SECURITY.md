@@ -10,4 +10,4 @@ Contact [Rodion Masalov](https://github.com/byrodi) privately through the channe
 
 Include the commit, OS, Python version, provider CLI and version, and workspace mode. Describe the smallest steps that reproduce the problem in a disposable project and the impact you observed.
 
-Examples include a command writing outside its assigned workspace, a private message reaching another participant, or the dashboard exposing files outside the project. Use synthetic data. Remove credentials, private paths, and conversation content before sharing logs. Never attach a complete `.colonize/` directory.
+Examples include a command writing outside its assigned workspace, a private message reaching another participant, or the dashboard exposing files outside the project. Use synthetic data. Remove credentials, private paths, and conversation content before sharing logs. Never attach project state directories such as `.swarm-it/` or `.colonize/`.

@@ -1,4 +1,5 @@
-# Colonize It! runtime state
+# Swarm It! runtime state and earlier workspaces
+.swarm-it/
 .colonize/
 .colonize-it/
 

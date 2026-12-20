@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Search [existing issues](https://github.com/byrodi/colonize-it/issues) first. For security concerns, follow the [security policy](https://github.com/byrodi/colonize-it/blob/main/SECURITY.md).
+        Search [existing issues](https://github.com/byrodi/swarm-it/issues) first. For security concerns, follow the [security policy](https://github.com/byrodi/swarm-it/blob/main/SECURITY.md).
   - type: textarea
     id: what-happened
     attributes:
@@ -24,7 +24,7 @@ body:
     id: version
     attributes:
       label: Commit or version
-      description: Run git rev-parse --short HEAD in the Colonize It checkout.
+      description: Run git rev-parse --short HEAD in the Swarm It checkout.
     validations:
       required: true
   - type: input
@@ -38,5 +38,5 @@ body:
     id: logs
     attributes:
       label: Redacted output
-      description: Remove secrets, paths and private messages. Do not upload your .colonize directory.
+      description: Remove secrets, paths and private messages. Do not upload your .swarm-it or .colonize directory.
       render: shell

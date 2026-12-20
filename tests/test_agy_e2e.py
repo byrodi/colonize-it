@@ -6,20 +6,20 @@ import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills/colonize-it/scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills/swarm-it/scripts"))
 from adapters.agy_gemini_adapter import find_agy_or_gemini_launcher
-from colonize_core.engine import ColonizeEngine
+from swarm_core.engine import SwarmEngine
 
 
-@unittest.skipUnless(os.getenv("COLONIZE_AGY_E2E") == "1", "Opt-in live Antigravity CLI")
-class AntigravityCampaign(unittest.TestCase):
+@unittest.skipUnless(os.getenv("SWARM_IT_AGY_E2E") == "1", "Opt-in live Antigravity CLI")
+class AntigravityProject(unittest.TestCase):
     def test_create_and_resume(self):
         launcher = find_agy_or_gemini_launcher("agy")
-        self.assertTrue(launcher and launcher[0] == "agy", "Install agy or set COLONIZE_AGY_BIN")
-        with tempfile.TemporaryDirectory() as root, ColonizeEngine(root) as eng:
-            eng.colonize("add", name="formatter", backend="agy", brief=(
+        self.assertTrue(launcher and launcher[0] == "agy", "Install agy or set SWARM_IT_AGY_BIN")
+        with tempfile.TemporaryDirectory() as root, SwarmEngine(root) as eng:
+            eng.swarm("add", name="formatter", backend="agy", brief=(
                 "Create duration.py only. Implement format_seconds(n) for nonnegative integers "
-                "returning minutes and two-digit seconds like 2:05. Test it. Report to @general."
+                "returning minutes and two-digit seconds like 2:05. Test it. Report to @foreman."
             ))
             self.assertTrue(eng.dispatcher.wait_for_idle(180))
             turn = eng.get_transcript("formatter", full=True)[-1]
@@ -29,7 +29,7 @@ class AntigravityCampaign(unittest.TestCase):
                             "from duration import format_seconds as f; "
                             "assert [f(i) for i in (0,59,125,3600)] == ['0:00','0:59','2:05','60:00']"],
                            cwd=root, check=True, timeout=15)
-            post = eng.post_message("@formatter Verify format_seconds(723). Report its result to @general.")
+            post = eng.post_message("@formatter Verify format_seconds(723). Report its result to @foreman.")
             self.assertTrue(eng.dispatcher.wait_for_idle(180))
             last = eng.get_transcript("formatter", full=True)[-1]
             self.assertTrue(last["ok"], last["error"])

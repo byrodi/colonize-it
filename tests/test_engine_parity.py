@@ -12,7 +12,7 @@ import time
 import unittest
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[1] / "skills/colonize-it/scripts"
+REPO_ROOT = Path(__file__).resolve().parents[1] / "skills/swarm-it/scripts"
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
@@ -43,16 +43,16 @@ def _init_git_repo(repo_dir: Path) -> None:
     subprocess.run(["git", "commit", "-m", "Initial commit"], cwd=repo_dir, check=True, capture_output=True)
 
 
-class ColonizeParityTestBase(unittest.TestCase):
+class SwarmParityTestBase(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp_root = Path(tempfile.mkdtemp(prefix="colonize_parity_"))
+        self.tmp_root = Path(tempfile.mkdtemp(prefix="swarm_parity_"))
         self.workspace = self.tmp_root / "repo"
         _init_git_repo(self.workspace)
         self._engines: list[object] = []
 
     def tearDown(self) -> None:
         for eng in reversed(self._engines):
-            for method_name in ("close", "shutdown", "stop_stall_radar", "stop"):
+            for method_name in ("close", "shutdown", "stop_stall_monitor", "stop"):
                 fn = getattr(eng, method_name, None)
                 if callable(fn):
                     try:
@@ -63,9 +63,9 @@ class ColonizeParityTestBase(unittest.TestCase):
         _rmtree_force(self.tmp_root)
 
     def make_engine(self, auto_dispatch: bool = False, port: int = 8765):
-        from colonize_core.engine import ColonizeEngine
+        from swarm_core.engine import SwarmEngine
 
-        eng = ColonizeEngine(str(self.workspace), port=port, auto_dispatch=auto_dispatch)
+        eng = SwarmEngine(str(self.workspace), port=port, auto_dispatch=auto_dispatch)
         self._engines.append(eng)
         return eng
 
@@ -97,15 +97,15 @@ class ColonizeParityTestBase(unittest.TestCase):
         raise KeyError(f"Neither 'posts' nor 'messages' found in {list(read_result.keys())}")
 
 
-class TestEngineRolesStatesAndLifecycle(ColonizeParityTestBase):
+class TestEngineRolesStatesAndLifecycle(SwarmParityTestBase):
     def test_persistence_files_and_status_contract(self) -> None:
         eng = self.make_engine(auto_dispatch=False, port=8799)
-        eng.colonize("title", caller="general", title="Parity Verification Colonize")
+        eng.swarm("title", caller="foreman", title="Parity Verification Swarm")
 
-        status = eng.colonize("status")
-        self.assertEqual(status["title"], "Parity Verification Colonize")
+        status = eng.swarm("status")
+        self.assertEqual(status["title"], "Parity Verification Swarm")
         self.assertEqual(Path(status["workspace"]).resolve(), self.workspace.resolve())
-        self.assertFalse(status["captured"])
+        self.assertFalse(status["done"])
         self.assertEqual(status["open_comms"], "http://127.0.0.1:8799")
         self.assertIsInstance(status["head_seq"], int)
         self.assertIsInstance(status["sectors"], list)
@@ -114,18 +114,33 @@ class TestEngineRolesStatesAndLifecycle(ColonizeParityTestBase):
         sector_names = [c["name"] if isinstance(c, dict) else c for c in status["sectors"]]
         self.assertIn("main", sector_names)
 
-        colonize_dir = self.workspace / ".colonize"
-        self.assertTrue((colonize_dir / "colony.json").is_file())
+        swarm_dir = self.workspace / ".swarm-it"
+        self.assertTrue((swarm_dir / "swarm.json").is_file())
+
+    def test_worker_prefix_and_addressed_completion(self) -> None:
+        eng = self.make_engine(auto_dispatch=False)
+        eng.swarm("sector", op="create", sector="ops", topic="Operations")
+        eng.swarm("add", name="monitoring", brief="Test metrics", backend="script", auto_start=False)
+        eng.post_message("Unrelated", sender="foreman", sector="ops")
+        posts = eng.read_comms(viewer="monitoring", advance_cursor=False)["posts"]
+        self.assertFalse(any(p["sector"] == "ops" for p in posts))
+        eng.post_message("[done] Reviewed", sender="foreman", direct_to="monitoring")
+        self.assertFalse(eng.swarm("status")["done"])
+        eng.swarm("retire", name="monitoring", caller="foreman")
+        eng.post_message("@monitoring [done] Reviewed", sender="foreman")
+        self.assertFalse(eng.swarm("status")["done"])
+        eng.post_message("[done] See `@monitoring` example", sender="foreman")
+        self.assertTrue(eng.swarm("status")["done"])
 
     def test_roles_autodetection_and_member_schema(self) -> None:
         eng = self.make_engine(auto_dispatch=False)
-        eng.colonize("add", name="author", brief="Implement parser", backend="script", auto_start=False)
-        eng.colonize("add", name="inspector", brief="Verify parser", backend="script", auto_start=False)
-        eng.colonize("add", name="inspector-2", brief="Verify CLI", backend="script", auto_start=False)
-        eng.colonize("add", name="radar", brief="Watch stalls", backend="script", auto_start=False)
-        eng.colonize("add", name="chronicle", brief="Summarize progress", backend="script", auto_start=False)
+        eng.swarm("add", name="author", brief="Implement parser", backend="script", auto_start=False)
+        eng.swarm("add", name="inspector", brief="Verify parser", backend="script", auto_start=False)
+        eng.swarm("add", name="inspector-2", brief="Verify CLI", backend="script", auto_start=False)
+        eng.swarm("add", name="monitor", brief="Watch stalls", backend="script", auto_start=False)
+        eng.swarm("add", name="chronicle", brief="Summarize progress", backend="script", auto_start=False)
 
-        status = eng.colonize("status")
+        status = eng.swarm("status")
         required_keys = {
             "name",
             "role",
@@ -145,10 +160,10 @@ class TestEngineRolesStatesAndLifecycle(ColonizeParityTestBase):
             "updated_at",
         }
         for name, expected_role in [
-            ("author", "soldier"),
+            ("author", "worker"),
             ("inspector", "inspector"),
             ("inspector-2", "inspector"),
-            ("radar", "radar"),
+            ("monitor", "monitor"),
             ("chronicle", "chronicle"),
         ]:
             member = self.get_member(status, name)
@@ -156,17 +171,17 @@ class TestEngineRolesStatesAndLifecycle(ColonizeParityTestBase):
             self.assertFalse(missing, f"Member {name} missing keys: {missing}")
             self.assertEqual(member["role"], expected_role)
             self.assertIn("main", member["sectors"])
-            self.assertEqual(member["added_by"], "general")
-            self.assertIn(member["state"], {"standby", "deployed", "halted"})
+            self.assertEqual(member["added_by"], "foreman")
+            self.assertIn(member["state"], {"standby", "working", "halted"})
 
     def test_name_validation_and_retired_names_cannot_be_reused(self) -> None:
         eng = self.make_engine(auto_dispatch=False)
 
         for bad_name in [
             "all",
-            "general",
-            "general-1",
-            "General",
+            "foreman",
+            "foreman-1",
+            "Foreman",
             "UpperCase",
             "-leading-dash",
             "_leading_under",
@@ -176,7 +191,7 @@ class TestEngineRolesStatesAndLifecycle(ColonizeParityTestBase):
             "",
         ]:
             self.assert_rejected(
-                eng.colonize,
+                eng.swarm,
                 "add",
                 name=bad_name,
                 brief="Should fail",
@@ -184,28 +199,28 @@ class TestEngineRolesStatesAndLifecycle(ColonizeParityTestBase):
                 auto_start=False,
             )
 
-        eng.colonize("add", name="temp-soldier", brief="Short task", backend="script", auto_start=False)
+        eng.swarm("add", name="temp-worker", brief="Short task", backend="script", auto_start=False)
         # Duplicate while alive rejected
         self.assert_rejected(
-            eng.colonize,
+            eng.swarm,
             "add",
-            name="temp-soldier",
+            name="temp-worker",
             brief="Duplicate",
             backend="script",
             auto_start=False,
         )
 
-        # Kill soldier permanently
-        eng.colonize("kill", name="temp-soldier", caller="general")
-        status = eng.colonize("status")
-        retired_member = self.get_member(status, "temp-soldier")
+        # Kill worker permanently
+        eng.swarm("retire", name="temp-worker", caller="foreman")
+        status = eng.swarm("status")
+        retired_member = self.get_member(status, "temp-worker")
         self.assertEqual(retired_member["state"], "retired")
 
         # Retired name cannot be reused
         self.assert_rejected(
-            eng.colonize,
+            eng.swarm,
             "add",
-            name="temp-soldier",
+            name="temp-worker",
             brief="Attempted revival",
             backend="script",
             auto_start=False,
@@ -213,7 +228,7 @@ class TestEngineRolesStatesAndLifecycle(ColonizeParityTestBase):
 
     def test_git_worktree_and_branch_clone_deleted_on_kill(self) -> None:
         eng = self.make_engine(auto_dispatch=False)
-        eng.colonize(
+        eng.swarm(
             "add",
             name="worktree-dev",
             brief="Edit in git worktree",
@@ -221,7 +236,7 @@ class TestEngineRolesStatesAndLifecycle(ColonizeParityTestBase):
             workspace="worktree",
             auto_start=False,
         )
-        eng.colonize(
+        eng.swarm(
             "add",
             name="branch-dev",
             brief="Edit in local clone",
@@ -230,7 +245,7 @@ class TestEngineRolesStatesAndLifecycle(ColonizeParityTestBase):
             auto_start=False,
         )
 
-        status = eng.colonize("status")
+        status = eng.swarm("status")
         worktree_m = self.get_member(status, "worktree-dev")
         branch_m = self.get_member(status, "branch-dev")
 
@@ -244,30 +259,30 @@ class TestEngineRolesStatesAndLifecycle(ColonizeParityTestBase):
         self.assertNotEqual(worktree_path.resolve(), self.workspace.resolve())
         self.assertNotEqual(branch_path.resolve(), self.workspace.resolve())
 
-        # Edits in worktree do not pollute main deployed copy
+        # Edits in worktree do not pollute main working copy
         (worktree_path / "app.py").write_text("VALUE = 99\n", encoding="utf-8")
         self.assertEqual((self.workspace / "app.py").read_text(encoding="utf-8"), "VALUE = 1\n")
 
         # Kill both and confirm workspace cleanup
-        eng.colonize("kill", name="worktree-dev", caller="general")
-        eng.colonize("kill", name="branch-dev", caller="general")
+        eng.swarm("retire", name="worktree-dev", caller="foreman")
+        eng.swarm("retire", name="branch-dev", caller="foreman")
         self.assertFalse(worktree_path.exists(), f"Git worktree still exists after kill: {worktree_path}")
         self.assertFalse(branch_path.exists(), f"Branch clone still exists after kill: {branch_path}")
 
 
-class TestOwnershipGroupsAndFork(ColonizeParityTestBase):
+class TestOwnershipGroupsAndFork(SwarmParityTestBase):
     def test_ownership_rules_title_helpers_kill_and_model(self) -> None:
         eng = self.make_engine(auto_dispatch=False)
-        eng.colonize("add", name="lead-a", brief="Own module A", backend="script", model="script-default", auto_start=False)
-        eng.colonize("add", name="lead-b", brief="Own module B", backend="script", model="script-default", auto_start=False)
+        eng.swarm("add", name="lead-a", brief="Own module A", backend="script", model="script-default", auto_start=False)
+        eng.swarm("add", name="lead-b", brief="Own module B", backend="script", model="script-default", auto_start=False)
 
-        # Title is general-only
-        self.assert_rejected(eng.colonize, "title", caller="lead-a", title="Unauthorized Title")
-        eng.colonize("title", caller="general", title="Authorized Title")
-        self.assertEqual(eng.colonize("status")["title"], "Authorized Title")
+        # Title is foreman-only
+        self.assert_rejected(eng.swarm, "title", caller="lead-a", title="Unauthorized Title")
+        eng.swarm("title", caller="foreman", title="Authorized Title")
+        self.assertEqual(eng.swarm("status")["title"], "Authorized Title")
 
-        # Soldier lead-a adds helper-a
-        eng.colonize(
+        # Worker lead-a adds helper-a
+        eng.swarm(
             "add",
             caller="lead-a",
             name="helper-a",
@@ -276,25 +291,25 @@ class TestOwnershipGroupsAndFork(ColonizeParityTestBase):
             model="script-default",
             auto_start=False,
         )
-        status = eng.colonize("status")
+        status = eng.swarm("status")
         helper_a = self.get_member(status, "helper-a")
         self.assertEqual(helper_a["added_by"], "lead-a")
 
         # lead-b cannot kill or switch model of helper-a or lead-a
-        self.assert_rejected(eng.colonize, "kill", caller="lead-b", name="helper-a")
-        self.assert_rejected(eng.colonize, "kill", caller="lead-b", name="lead-a")
-        self.assert_rejected(eng.colonize, "model", caller="lead-b", name="helper-a", model="script-fast")
-        self.assert_rejected(eng.colonize, "model", caller="lead-b", name="lead-a", model="script-fast")
+        self.assert_rejected(eng.swarm, "retire", caller="lead-b", name="helper-a")
+        self.assert_rejected(eng.swarm, "retire", caller="lead-b", name="lead-a")
+        self.assert_rejected(eng.swarm, "model", caller="lead-b", name="helper-a", model="script-fast")
+        self.assert_rejected(eng.swarm, "model", caller="lead-b", name="lead-a", model="script-fast")
 
         # lead-a CAN switch its own model and its helper's model while standby
-        eng.colonize("model", caller="lead-a", name="lead-a", model="script-fast")
-        eng.colonize("model", caller="lead-a", name="helper-a", model="script-fast")
-        status = eng.colonize("status")
+        eng.swarm("model", caller="lead-a", name="lead-a", model="script-fast")
+        eng.swarm("model", caller="lead-a", name="helper-a", model="script-fast")
+        status = eng.swarm("status")
         self.assertEqual(self.get_member(status, "lead-a")["model"], "script-fast")
         self.assertEqual(self.get_member(status, "helper-a")["model"], "script-fast")
 
         # Add helper-a2, kill parent lead-a, verify helper-a2 is NOT auto-retired
-        eng.colonize(
+        eng.swarm(
             "add",
             caller="lead-a",
             name="helper-a2",
@@ -303,18 +318,18 @@ class TestOwnershipGroupsAndFork(ColonizeParityTestBase):
             auto_start=False,
         )
         # lead-a kills helper-a (allowed)
-        eng.colonize("kill", caller="lead-a", name="helper-a")
-        self.assertEqual(self.get_member(eng.colonize("status"), "helper-a")["state"], "retired")
+        eng.swarm("retire", caller="lead-a", name="helper-a")
+        self.assertEqual(self.get_member(eng.swarm("status"), "helper-a")["state"], "retired")
 
-        # General kills parent lead-a; helper-a2 stays alive
-        eng.colonize("kill", caller="general", name="lead-a")
-        status_after = eng.colonize("status")
+        # Foreman kills parent lead-a; helper-a2 stays alive
+        eng.swarm("retire", caller="foreman", name="lead-a")
+        status_after = eng.swarm("status")
         self.assertEqual(self.get_member(status_after, "lead-a")["state"], "retired")
         self.assertNotEqual(self.get_member(status_after, "helper-a2")["state"], "retired")
 
     def test_numbered_groups_n_and_tasks_plus_group_wakeup_and_kill(self) -> None:
         eng = self.make_engine(auto_dispatch=False)
-        eng.colonize(
+        eng.swarm(
             "add",
             name="reviewer",
             n=3,
@@ -322,7 +337,7 @@ class TestOwnershipGroupsAndFork(ColonizeParityTestBase):
             backend="script",
             auto_start=False,
         )
-        eng.colonize(
+        eng.swarm(
             "add",
             name="migrator",
             tasks=["auth module", "billing module"],
@@ -331,19 +346,19 @@ class TestOwnershipGroupsAndFork(ColonizeParityTestBase):
             auto_start=False,
         )
 
-        status = eng.colonize("status")
+        status = eng.swarm("status")
         for expected in ["reviewer-1", "reviewer-2", "reviewer-3", "migrator-1", "migrator-2"]:
             m = self.get_member(status, expected)
             self.assertNotEqual(m["state"], "retired")
 
-        posts = self.extract_posts(eng.read_comms(since=0, sector="*", viewer="general", advance_cursor=False))
+        posts = self.extract_posts(eng.read_comms(since=0, sector="*", viewer="foreman", advance_cursor=False))
         migrator_posts = [p["text"] for p in posts if "@migrator-1" in p["text"] or "@migrator-2" in p["text"]]
         self.assertTrue(any("auth module" in t for t in migrator_posts))
         self.assertTrue(any("billing module" in t for t in migrator_posts))
 
         # Group @reviewer mention expands or wakes reviewer-1..3
-        head_before = eng.colonize("status")["head_seq"]
-        post_res = eng.post_message("@reviewer check CVE-2026 findings", sender="general")
+        head_before = eng.swarm("status")["head_seq"]
+        post_res = eng.post_message("@reviewer check CVE-2026 findings", sender="foreman")
         post_obj = post_res.get("post", post_res)
         mentions = set(post_obj.get("mentions", []))
         self.assertTrue(
@@ -351,69 +366,69 @@ class TestOwnershipGroupsAndFork(ColonizeParityTestBase):
             f"Unexpected mentions expansion: {mentions}",
         )
 
-        # colonize_wait for reviewer-2 wakes immediately on @reviewer post
-        wait_res = eng.colonize_wait(since=head_before, mentions_only=True, viewer="reviewer-2", timeout=1.0)
+        # swarm_wait for reviewer-2 wakes immediately on @reviewer post
+        wait_res = eng.swarm_wait(since=head_before, mentions_only=True, viewer="reviewer-2", timeout=1.0)
         woken_posts = self.extract_posts(wait_res) if ("posts" in wait_res or "messages" in wait_res) else [wait_res]
         self.assertTrue(woken_posts, f"Expected reviewer-2 to wake on @reviewer: {wait_res}")
 
         # Group kill kills reviewer-1..3
-        eng.colonize("kill", name="reviewer", caller="general")
-        status_after = eng.colonize("status")
+        eng.swarm("retire", name="reviewer", caller="foreman")
+        status_after = eng.swarm("status")
         for name in ["reviewer-1", "reviewer-2", "reviewer-3"]:
             self.assertEqual(self.get_member(status_after, name)["state"], "retired")
 
     def test_fork_context_seeding(self) -> None:
         eng = self.make_engine(auto_dispatch=True)
-        eng.colonize(
+        eng.swarm(
             "add",
-            name="base-soldier",
+            name="base-worker",
             brief="Initial investigation turn",
             backend="script",
             auto_start=True,
         )
-        # Wait for base-soldier initial turn to finish
+        # Wait for base-worker initial turn to finish
         deadline = time.time() + 5.0
         while time.time() < deadline:
-            m = self.get_member(eng.colonize("status"), "base-soldier")
-            if m["state"] == "standby" and len(eng.get_transcript("base-soldier", full=False)) >= 1:
+            m = self.get_member(eng.swarm("status"), "base-worker")
+            if m["state"] == "standby" and len(eng.get_transcript("base-worker", full=False)) >= 1:
                 break
             time.sleep(0.05)
 
-        eng.colonize(
+        eng.swarm(
             "add",
-            name="forked-soldier",
-            brief="Branch investigation from base-soldier",
+            name="forked-worker",
+            brief="Branch investigation from base-worker",
             backend="script",
-            fork="base-soldier",
+            fork="base-worker",
             auto_start=False,
         )
-        eng.colonize(
+        eng.swarm(
             "add",
             name="coord-fork",
-            brief="Branch from general context",
+            brief="Branch from foreman context",
             backend="script",
-            fork="general",
+            fork="foreman",
             auto_start=False,
         )
-        status = eng.colonize("status")
-        forked_m = self.get_member(status, "forked-soldier")
+        status = eng.swarm("status")
+        forked_m = self.get_member(status, "forked-worker")
         coord_m = self.get_member(status, "coord-fork")
-        self.assertEqual(forked_m["forked_from"], "base-soldier")
-        self.assertEqual(coord_m["forked_from"], "general")
+        self.assertEqual(forked_m["forked_from"], "base-worker")
+        self.assertEqual(coord_m["forked_from"], "foreman")
 
-        # Forked soldier transcript / seed history should reflect forked origin
-        forked_transcript = eng.get_transcript("forked-soldier", full=True)
+        # Forked worker transcript / seed history should reflect forked origin
+        forked_transcript = eng.get_transcript("forked-worker", full=True)
         self.assertIsInstance(forked_transcript, list)
         self.assertGreaterEqual(len(forked_transcript), 1)
 
 
-class TestSectorsAddressingAndCommsMechanics(ColonizeParityTestBase):
+class TestSectorsAddressingAndCommsMechanics(SwarmParityTestBase):
     def test_sectors_isolation_cross_sector_mentions_and_archive(self) -> None:
         eng = self.make_engine(auto_dispatch=False)
-        eng.colonize("sector", op="create", sector="backend", topic="Backend API work")
-        eng.colonize("sector", op="create", sector="frontend", topic="Frontend UI work")
+        eng.swarm("sector", op="create", sector="backend", topic="Backend API work")
+        eng.swarm("sector", op="create", sector="frontend", topic="Frontend UI work")
 
-        eng.colonize(
+        eng.swarm(
             "add",
             name="api-dev",
             brief="Build REST endpoints",
@@ -421,7 +436,7 @@ class TestSectorsAddressingAndCommsMechanics(ColonizeParityTestBase):
             backend="script",
             auto_start=False,
         )
-        eng.colonize(
+        eng.swarm(
             "add",
             name="ui-dev",
             brief="Build components",
@@ -429,11 +444,11 @@ class TestSectorsAddressingAndCommsMechanics(ColonizeParityTestBase):
             backend="script",
             auto_start=False,
         )
-        eng.colonize("add", name="radar", brief="Stall radar", backend="script", auto_start=False)
-        eng.colonize("add", name="chronicle", brief="Chronicle", backend="script", auto_start=False)
+        eng.swarm("add", name="monitor", brief="Stall monitor", backend="script", auto_start=False)
+        eng.swarm("add", name="chronicle", brief="Chronicle", backend="script", auto_start=False)
 
-        # Soldier-added helper inherits adder's sectors by default
-        eng.colonize(
+        # Worker-added helper inherits adder's sectors by default
+        eng.swarm(
             "add",
             caller="api-dev",
             name="db-helper",
@@ -441,14 +456,14 @@ class TestSectorsAddressingAndCommsMechanics(ColonizeParityTestBase):
             backend="script",
             auto_start=False,
         )
-        status = eng.colonize("status")
+        status = eng.swarm("status")
         self.assertIn("main", self.get_member(status, "api-dev")["sectors"])
         self.assertIn("backend", self.get_member(status, "api-dev")["sectors"])
         self.assertIn("backend", self.get_member(status, "db-helper")["sectors"])
 
         # Subscribe/unsubscribe permissions: ui-dev cannot move api-dev
         self.assert_rejected(
-            eng.colonize,
+            eng.swarm,
             "sector",
             caller="ui-dev",
             op="subscribe",
@@ -457,112 +472,112 @@ class TestSectorsAddressingAndCommsMechanics(ColonizeParityTestBase):
         )
         # Cannot unsubscribe from main
         self.assert_rejected(
-            eng.colonize,
+            eng.swarm,
             "sector",
-            caller="general",
+            caller="foreman",
             op="unsubscribe",
             sector="main",
             name="api-dev",
         )
 
-        seq_before = eng.colonize("status")["head_seq"]
+        seq_before = eng.swarm("status")["head_seq"]
         eng.post_message("Backend schema v1 ready", sender="api-dev", sector="backend")
         eng.post_message("Frontend theme tokens ready", sender="ui-dev", sector="frontend")
-        eng.post_message("Main announcement", sender="general", sector="main")
+        eng.post_message("Main announcement", sender="foreman", sector="main")
 
         # Area isolation: api-dev sees main + backend, NOT frontend
         api_posts = self.extract_posts(eng.read_comms(since=seq_before, viewer="api-dev"))
         api_sectors = {p["sector"] for p in api_posts}
         self.assertEqual(api_sectors, {"main", "backend"})
 
-        # General, radar, chronicle see ALL sectors by default
-        for privileged in ["general", "radar", "chronicle"]:
+        # Foreman, monitor, chronicle see ALL sectors by default
+        for privileged in ["foreman", "monitor", "chronicle"]:
             priv_posts = self.extract_posts(
                 eng.read_comms(since=seq_before, viewer=privileged, advance_cursor=False)
             )
             self.assertEqual({p["sector"] for p in priv_posts}, {"main", "backend", "frontend"})
 
         # @#main is rejected!
-        self.assert_rejected(eng.post_message, "@#main broadcast illegally", sender="general")
+        self.assert_rejected(eng.post_message, "@#main broadcast illegally", sender="foreman")
 
         # Cross-sector @name wakeup: ui-dev posts @api-dev in #frontend -> wakes api-dev!
-        mark = eng.colonize("status")["head_seq"]
+        mark = eng.swarm("status")["head_seq"]
         eng.post_message("@api-dev need CORS header on /state", sender="ui-dev", sector="frontend")
-        woken = eng.colonize_wait(since=mark, mentions_only=True, viewer="api-dev", timeout=1.0)
+        woken = eng.swarm_wait(since=mark, mentions_only=True, viewer="api-dev", timeout=1.0)
         self.assertTrue(woken.get("woken", True))
         woken_posts = self.extract_posts(woken) if ("posts" in woken or "messages" in woken) else []
         if woken_posts:
             self.assertTrue(any("@api-dev" in p["text"] for p in woken_posts))
 
         # @#backend wakeup wakes api-dev and db-helper, NOT ui-dev
-        mark2 = eng.colonize("status")["head_seq"]
-        eng.post_message("@#backend run migration check", sender="general", sector="backend")
-        w_api = eng.colonize_wait(since=mark2, mentions_only=True, viewer="api-dev", timeout=1.0)
+        mark2 = eng.swarm("status")["head_seq"]
+        eng.post_message("@#backend run migration check", sender="foreman", sector="backend")
+        w_api = eng.swarm_wait(since=mark2, mentions_only=True, viewer="api-dev", timeout=1.0)
         self.assertTrue(len(self.extract_posts(w_api)) >= 1 if ("posts" in w_api or "messages" in w_api) else w_api.get("woken"))
 
-        w_ui = eng.colonize_wait(since=mark2, mentions_only=True, viewer="ui-dev", timeout=0.25)
+        w_ui = eng.swarm_wait(since=mark2, mentions_only=True, viewer="ui-dev", timeout=0.25)
         ui_woken_posts = self.extract_posts(w_ui) if ("posts" in w_ui or "messages" in w_ui) else []
         self.assertEqual(len(ui_woken_posts), 0)
 
         # Archive sector: refuses new posts, remains readable
-        eng.colonize("sector", op="archive", sector="backend", caller="general")
+        eng.swarm("sector", op="archive", sector="backend", caller="foreman")
         self.assert_rejected(eng.post_message, "Late post to archived sector", sender="api-dev", sector="backend")
         readable_archived = self.extract_posts(
             eng.read_comms(since=0, sector="backend", viewer="api-dev", advance_cursor=False)
         )
         self.assertGreaterEqual(len(readable_archived), 1)
 
-    def test_cursors_parsing_plan_direct_messages_and_colonize_wait_modes(self) -> None:
+    def test_cursors_parsing_plan_direct_messages_and_swarm_wait_modes(self) -> None:
         eng = self.make_engine(auto_dispatch=False)
-        eng.colonize("add", name="w1", brief="Task 1", backend="script", auto_start=False)
-        eng.colonize("add", name="w2", brief="Task 2", backend="script", auto_start=False)
+        eng.swarm("add", name="w1", brief="Task 1", backend="script", auto_start=False)
+        eng.swarm("add", name="w2", brief="Task 2", backend="script", auto_start=False)
 
         # Startup cursor is at/past w2's startup brief
-        st = eng.colonize("status")
+        st = eng.swarm("status")
         w2_initial_cursor = self.get_member(st, "w2")["cursor"]
         self.assertEqual(w2_initial_cursor, st["head_seq"])
 
         # Plan storage & retrieval
         plan_payload = {
-            "goal": {"title": "Colonize It!", "line": "Full parity engine & UI"},
+            "goal": {"title": "Swarm It!", "line": "Full parity engine & UI"},
             "tasks": {"w1": "Core store", "w2": "UI graph"},
             "sectors": [{"id": "t1", "title": "Core & UI", "goal": "Ship v1", "tasks": ["w1", "w2"]}],
         }
-        eng.colonize("plan", **plan_payload)
+        eng.swarm("plan", **plan_payload)
         saved_plan = eng.get_plan()
-        self.assertEqual(saved_plan["goal"]["title"], "Colonize It!")
+        self.assertEqual(saved_plan["goal"]["title"], "Swarm It!")
         self.assertEqual(saved_plan["tasks"]["w1"], "Core store")
         self.assertEqual(len(saved_plan["sectors"]), 1)
 
-        # Post with [captured]
+        # Post with [done]
         p1 = eng.post_message(
-            "@general [captured] UI rendered cleanly",
+            "@foreman [done] UI rendered cleanly",
             sender="w2",
         )
         post_data = p1.get("post", p1)
-        self.assertTrue(post_data["is_captured"])
+        self.assertTrue(post_data["is_done"])
         self.assertFalse(post_data["is_stall"])
-        # Not general unaddressed [captured], so colonize.captured stays False
-        self.assertFalse(eng.colonize("status")["captured"])
+        # Not foreman unaddressed [done], so swarm.done stays False
+        self.assertFalse(eng.swarm("status")["done"])
 
         # advance_cursor=False vs True
         eng.read_comms(since=w2_initial_cursor, viewer="w1", advance_cursor=False)
-        c_before = self.get_member(eng.colonize("status"), "w1")["cursor"]
+        c_before = self.get_member(eng.swarm("status"), "w1")["cursor"]
         eng.read_comms(since=0, viewer="w1", advance_cursor=True)
-        c_after = self.get_member(eng.colonize("status"), "w1")["cursor"]
+        c_after = self.get_member(eng.swarm("status"), "w1")["cursor"]
         self.assertGreater(c_after, c_before)
 
         # Direct private message to w1 is invisible to w2
-        eng.post_message("Private guidance for w1", sender="general", direct_to="w1")
+        eng.post_message("Private guidance for w1", sender="foreman", direct_to="w1")
         w2_visible = self.extract_posts(eng.read_comms(since=0, viewer="w2", advance_cursor=False))
         self.assertFalse(any("Private guidance for w1" in p["text"] for p in w2_visible))
 
-        # colonize_wait mentions_only=False wakes on unaddressed main chatter in background thread
-        base_seq = eng.colonize("status")["head_seq"]
+        # swarm_wait mentions_only=False wakes on unaddressed main chatter in background thread
+        base_seq = eng.swarm("status")["head_seq"]
         wake_holder: dict = {}
 
         def _waiter():
-            wake_holder["res"] = eng.colonize_wait(
+            wake_holder["res"] = eng.swarm_wait(
                 since=base_seq, mentions_only=False, viewer="w2", timeout=3.0
             )
 
@@ -579,60 +594,60 @@ class TestSectorsAddressingAndCommsMechanics(ColonizeParityTestBase):
         )
         self.assertTrue(wake_holder["res"].get("woken", bool(res_posts)))
 
-        # General posts unaddressed [captured] -> marks colonize captured=True
-        eng.post_message("[captured] All deliverables verified and landed.", sender="general")
-        self.assertTrue(eng.colonize("status")["captured"])
+        # Foreman posts unaddressed [done] -> marks swarm done=True
+        eng.post_message("[done] All deliverables verified and landed.", sender="foreman")
+        self.assertTrue(eng.swarm("status")["done"])
 
-    def test_startup_brief_and_code_span_do_not_leak_mentions_or_captured_badges(self) -> None:
+    def test_startup_brief_and_code_span_do_not_leak_mentions_or_done_badges(self) -> None:
         eng = self.make_engine(auto_dispatch=False)
-        eng.colonize(
+        eng.swarm(
             "add",
             name="inspector",
-            brief="Wait until `@author` posts `[captured]` before reporting `@general [captured]`.",
+            brief="Wait until `@author` posts `[done]` before reporting `@foreman [done]`.",
             backend="script",
             auto_start=False,
         )
-        eng.colonize(
+        eng.swarm(
             "add",
             name="author",
-            brief="Implement feature, do not use `@#main`, then post `@inspector [captured] slice ready`.",
+            brief="Implement feature, do not use `@#main`, then post `@inspector [done] slice ready`.",
             backend="script",
             auto_start=False,
         )
 
-        posts = self.extract_posts(eng.read_comms(since=0, sector="*", viewer="general", advance_cursor=False))
+        posts = self.extract_posts(eng.read_comms(since=0, sector="*", viewer="foreman", advance_cursor=False))
         self.assertEqual(len(posts), 2)
-        # Startup briefs must address ONLY the added soldier and never carry [captured]/[stalled]
+        # Startup briefs must address ONLY the added worker and never carry [done]/[blocked]
         self.assertEqual(posts[0]["mentions"], ["inspector"])
-        self.assertFalse(posts[0]["is_captured"])
+        self.assertFalse(posts[0]["is_done"])
         self.assertFalse(posts[0]["is_stall"])
 
         self.assertEqual(posts[1]["mentions"], ["author"])
-        self.assertFalse(posts[1]["is_captured"])
+        self.assertFalse(posts[1]["is_done"])
         self.assertFalse(posts[1]["is_stall"])
 
-        # Mid-sentence or backtick-quoted [captured] / @mentions / @#main in regular posts must not false-trigger
+        # Mid-sentence or backtick-quoted [done] / @mentions / @#main in regular posts must not false-trigger
         p_prose = eng.post_message(
-            "@author Remember not to address `@#main` and only send `@inspector [captured]` after tests pass.",
-            sender="general",
+            "@author Remember not to address `@#main` and only send `@inspector [done]` after tests pass.",
+            sender="foreman",
         )["post"]
         self.assertEqual(p_prose["mentions"], ["author"])
-        self.assertFalse(p_prose["is_captured"])
+        self.assertFalse(p_prose["is_done"])
 
-        # Leading [captured] after @mention(s) or at start of post MUST set is_captured=True
-        p_captured = eng.post_message("@inspector [captured] Feature implemented and tested.", sender="author")["post"]
-        self.assertEqual(p_captured["mentions"], ["inspector"])
-        self.assertTrue(p_captured["is_captured"])
+        # Leading [done] after @mention(s) or at start of post MUST set is_done=True
+        p_done = eng.post_message("@inspector [done] Feature implemented and tested.", sender="author")["post"]
+        self.assertEqual(p_done["mentions"], ["inspector"])
+        self.assertTrue(p_done["is_done"])
 
-        p_stall = eng.post_message("@inspector [stalled] #4 is standby on your review.", sender="general")["post"]
+        p_stall = eng.post_message("@inspector [blocked] #4 is standby on your review.", sender="foreman")["post"]
         self.assertEqual(p_stall["mentions"], ["inspector"])
         self.assertTrue(p_stall["is_stall"])
 
 
-class TestDispatcherTranscriptsQuotaAndStallRadar(ColonizeParityTestBase):
+class TestDispatcherTranscriptsQuotaAndStallMonitor(SwarmParityTestBase):
     def test_auto_dispatch_transcripts_and_session_resume(self) -> None:
         eng = self.make_engine(auto_dispatch=True)
-        eng.colonize(
+        eng.swarm(
             "add",
             name="scripter",
             brief="Run deterministic turn and report status",
@@ -642,12 +657,12 @@ class TestDispatcherTranscriptsQuotaAndStallRadar(ColonizeParityTestBase):
 
         deadline = time.time() + 5.0
         while time.time() < deadline:
-            m = self.get_member(eng.colonize("status"), "scripter")
+            m = self.get_member(eng.swarm("status"), "scripter")
             if m["state"] == "standby" and len(eng.get_transcript("scripter", full=False)) >= 1:
                 break
             time.sleep(0.05)
 
-        m = self.get_member(eng.colonize("status"), "scripter")
+        m = self.get_member(eng.swarm("status"), "scripter")
         self.assertEqual(m["state"], "standby")
         first_session = m["session_id"]
         self.assertTrue(first_session, "Expected script adapter to populate session_id")
@@ -657,15 +672,15 @@ class TestDispatcherTranscriptsQuotaAndStallRadar(ColonizeParityTestBase):
         self.assertGreaterEqual(len(compact), 1)
         self.assertGreaterEqual(len(full), 1)
 
-        logs_dir = self.workspace / ".colonize" / "logs" / "scripter"
+        logs_dir = self.workspace / ".swarm-it" / "logs" / "scripter"
         self.assertTrue((logs_dir / "transcript.jsonl").is_file())
         self.assertTrue((logs_dir / "transcript_full.jsonl").is_file())
 
         # Wake scripter again via @mention and verify 2nd turn resumes session
-        eng.post_message("@scripter follow-up verification question", sender="general")
+        eng.post_message("@scripter follow-up verification question", sender="foreman")
         deadline = time.time() + 5.0
         while time.time() < deadline:
-            m2 = self.get_member(eng.colonize("status"), "scripter")
+            m2 = self.get_member(eng.swarm("status"), "scripter")
             if m2["state"] == "standby" and len(eng.get_transcript("scripter", full=True)) >= 2:
                 break
             time.sleep(0.05)
@@ -673,29 +688,29 @@ class TestDispatcherTranscriptsQuotaAndStallRadar(ColonizeParityTestBase):
         full_after = eng.get_transcript("scripter", full=True)
         self.assertGreaterEqual(len(full_after), 2)
 
-    def test_stall_radar_fires_on_quiet_comms_and_stops_when_captured(self) -> None:
+    def test_stall_monitor_fires_on_quiet_comms_and_stops_when_done(self) -> None:
         eng = self.make_engine(auto_dispatch=False)
-        eng.colonize("add", name="idle-soldier", brief="Wait quietly", backend="script", auto_start=False)
-        eng.start_stall_radar(interval_sec=0.35)
+        eng.swarm("add", name="idle-worker", brief="Wait quietly", backend="script", auto_start=False)
+        eng.start_stall_monitor(interval_sec=0.35)
 
         deadline = time.time() + 3.0
         stall_posts: list[dict] = []
         while time.time() < deadline:
-            posts = self.extract_posts(eng.read_comms(since=0, viewer="general", advance_cursor=False))
-            stall_posts = [p for p in posts if p.get("is_stall") or "[stalled]" in p.get("text", "")]
+            posts = self.extract_posts(eng.read_comms(since=0, viewer="foreman", advance_cursor=False))
+            stall_posts = [p for p in posts if p.get("is_stall") or "[blocked]" in p.get("text", "")]
             if stall_posts:
                 break
             time.sleep(0.08)
 
-        self.assertGreaterEqual(len(stall_posts), 1, "Expected stall radar to post @general [stalled]")
+        self.assertGreaterEqual(len(stall_posts), 1, "Expected stall monitor to post @foreman [blocked]")
         # Should fire only once per quiet epoch (no spam loop)
         time.sleep(0.5)
-        posts_later = self.extract_posts(eng.read_comms(since=0, viewer="general", advance_cursor=False))
-        stall_posts_later = [p for p in posts_later if p.get("is_stall") or "[stalled]" in p.get("text", "")]
-        self.assertEqual(len(stall_posts_later), 1, "Stall radar spammed multiple stall posts in same epoch")
+        posts_later = self.extract_posts(eng.read_comms(since=0, viewer="foreman", advance_cursor=False))
+        stall_posts_later = [p for p in posts_later if p.get("is_stall") or "[blocked]" in p.get("text", "")]
+        self.assertEqual(len(stall_posts_later), 1, "Stall monitor spammed multiple stall posts in same epoch")
 
 
-class TestQuotaDeployedGuardFollowupAndCLI(ColonizeParityTestBase):
+class TestQuotaWorkingGuardFollowupAndCLI(SwarmParityTestBase):
     def test_quota_exhaustion_parks_without_loop_and_recovers_on_model_switch(self) -> None:
         eng = self.make_engine(auto_dispatch=True)
         calls = {"count": 0}
@@ -721,10 +736,10 @@ class TestQuotaDeployedGuardFollowupAndCLI(ColonizeParityTestBase):
                 "quota_exhausted": False,
             }
 
-        eng.dispatcher.register_callable("quota-soldier", _quota_handler)
-        eng.colonize(
+        eng.dispatcher.register_callable("quota-worker", _quota_handler)
+        eng.swarm(
             "add",
-            name="quota-soldier",
+            name="quota-worker",
             brief="Task hitting quota limit",
             backend="callable",
             model="exhausted-model",
@@ -735,22 +750,22 @@ class TestQuotaDeployedGuardFollowupAndCLI(ColonizeParityTestBase):
 
         # Must run once and park in standby with error set (zero infinite retry loop)
         self.assertEqual(calls["count"], 1)
-        m = self.get_member(eng.colonize("status"), "quota-soldier")
+        m = self.get_member(eng.swarm("status"), "quota-worker")
         self.assertEqual(m["state"], "standby")
         self.assertTrue(m["error"], "Expected quota error recorded on member")
 
         # Switching model while standby preserves session_id and resumes unfinished work
-        eng.colonize("model", caller="general", name="quota-soldier", model="healthy-model")
+        eng.swarm("model", caller="foreman", name="quota-worker", model="healthy-model")
         eng.dispatcher.wait_for_idle(timeout=5.0)
 
-        m_after = self.get_member(eng.colonize("status"), "quota-soldier")
+        m_after = self.get_member(eng.swarm("status"), "quota-worker")
         self.assertEqual(m_after["state"], "standby")
         self.assertEqual(m_after["model"], "healthy-model")
         self.assertEqual(m_after["session_id"], "sid-quota-1")
         self.assertFalse(m_after["error"])
         self.assertEqual(calls["count"], 2)
 
-    def test_deployed_guard_refuses_external_model_switch_and_schedules_midturn_followup(self) -> None:
+    def test_working_guard_refuses_external_model_switch_and_schedules_midturn_followup(self) -> None:
         eng = self.make_engine(auto_dispatch=True)
         started = threading.Event()
         allow_finish = threading.Event()
@@ -770,39 +785,39 @@ class TestQuotaDeployedGuardFollowupAndCLI(ColonizeParityTestBase):
                 "quota_exhausted": False,
             }
 
-        eng.dispatcher.register_callable("busy-soldier", _slow_handler)
-        eng.colonize(
+        eng.dispatcher.register_callable("busy-worker", _slow_handler)
+        eng.swarm(
             "add",
-            name="busy-soldier",
+            name="busy-worker",
             brief="Long turn 1",
             backend="callable",
             model="m-v1",
             auto_start=True,
         )
         self.assertTrue(started.wait(timeout=3.0))
-        self.assertEqual(self.get_member(eng.colonize("status"), "busy-soldier")["state"], "deployed")
+        self.assertEqual(self.get_member(eng.swarm("status"), "busy-worker")["state"], "working")
 
-        # Cannot switch another soldier's model while it is actively deployed
+        # Cannot switch another worker's model while it is actively working
         self.assert_rejected(
-            eng.colonize,
+            eng.swarm,
             "model",
-            caller="general",
-            name="busy-soldier",
+            caller="foreman",
+            name="busy-worker",
             model="m-v2",
         )
 
-        # Post a new @busy-soldier mention DURING turn 1 -> dispatcher must auto-schedule turn 2
-        eng.post_message("@busy-soldier mid-turn follow-up request", sender="general")
+        # Post a new @busy-worker mention DURING turn 1 -> dispatcher must auto-schedule turn 2
+        eng.post_message("@busy-worker mid-turn follow-up request", sender="foreman")
         allow_finish.set()
         eng.dispatcher.wait_for_idle(timeout=5.0)
 
         self.assertEqual(turn_count["n"], 2, "Expected follow-up turn scheduled for mid-turn @mention")
-        self.assertEqual(self.get_member(eng.colonize("status"), "busy-soldier")["state"], "standby")
+        self.assertEqual(self.get_member(eng.swarm("status"), "busy-worker")["state"], "standby")
 
     def test_cli_subcommands_and_cross_process_wait(self) -> None:
         def run_cli(*args: str) -> dict:
             res = subprocess.run(
-                [sys.executable, "-m", "colonize_core", "--workspace", str(self.workspace), *args, "--json"],
+                [sys.executable, "-m", "swarm_core", "--workspace", str(self.workspace), *args, "--json"],
                 cwd=REPO_ROOT,
                 capture_output=True,
                 text=True,
@@ -812,31 +827,31 @@ class TestQuotaDeployedGuardFollowupAndCLI(ColonizeParityTestBase):
             return json.loads(res.stdout)
 
         run_cli("init")
-        run_cli("title", "CLI Driven Colonize")
+        run_cli("title", "CLI Driven Swarm")
         models_out = run_cli("models")
         self.assertTrue(models_out.get("models"))
 
         run_cli("sector", "create", "ops", "--topic", "Operations")
-        run_cli("add", "cli-soldier", "--brief", "CLI soldier brief", "--backend", "builtin", "--no-auto-start")
+        run_cli("add", "cli-worker", "--brief", "CLI worker brief", "--backend", "builtin", "--no-auto-start")
         st = run_cli("status")
-        self.assertEqual(st["title"], "CLI Driven Colonize")
-        self.assertTrue(any(m["name"] == "cli-soldier" for m in st["members"]))
+        self.assertEqual(st["title"], "CLI Driven Swarm")
+        self.assertTrue(any(m["name"] == "cli-worker" for m in st["members"]))
 
         head_before = st["head_seq"]
 
-        # Spawn cross-process `colonize_core wait` and wake it from another CLI `post` process
+        # Spawn cross-process `swarm_core wait` and wake it from another CLI `post` process
         wait_proc = subprocess.Popen(
             [
                 sys.executable,
                 "-m",
-                "colonize_core",
+                "swarm_core",
                 "--workspace",
                 str(self.workspace),
                 "wait",
                 "--since",
                 str(head_before),
                 "--viewer",
-                "cli-soldier",
+                "cli-worker",
                 "--timeout",
                 "8",
                 "--json",
@@ -847,7 +862,7 @@ class TestQuotaDeployedGuardFollowupAndCLI(ColonizeParityTestBase):
             text=True,
         )
         time.sleep(0.4)
-        run_cli("post", "@cli-soldier cross-process wakeup ping", "--sender", "general")
+        run_cli("post", "@cli-worker cross-process wakeup ping", "--sender", "foreman")
         out, err = wait_proc.communicate(timeout=8)
         self.assertEqual(wait_proc.returncode, 0, f"CLI wait failed: {err}")
         wait_json = json.loads(out)

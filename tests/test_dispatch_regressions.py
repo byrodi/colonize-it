@@ -9,11 +9,11 @@ import threading
 import unittest
 from unittest.mock import patch
 
-SCRIPTS = Path(__file__).resolve().parents[1] / "skills/colonize-it/scripts"
+SCRIPTS = Path(__file__).resolve().parents[1] / "skills/swarm-it/scripts"
 sys.path.insert(0, str(SCRIPTS))
 from adapters import AgyGeminiAdapter, ClaudeAdapter, CodexAdapter
-from colonize_core.engine import ColonizeEngine
-from colonize_core.dispatcher import ColonyDispatcher
+from swarm_core.engine import SwarmEngine
+from swarm_core.dispatcher import SwarmDispatcher
 
 
 class DispatchTests(unittest.TestCase):
@@ -23,10 +23,10 @@ class DispatchTests(unittest.TestCase):
         self.root = Path(tmp.name)
 
     def cli(self, *args, expected=0):
-        proc = subprocess.run([sys.executable, "-B", str(SCRIPTS / "colonize.py"),
+        proc = subprocess.run([sys.executable, "-B", str(SCRIPTS / "swarm.py"),
                                "--workspace", str(self.root), *args, "--json"],
                               capture_output=True, encoding="utf-8", timeout=15,
-                              env=dict(os.environ, COLONIZE_MEMBER="general", PYTHONUTF8="1"))
+                              env=dict(os.environ, SWARM_IT_MEMBER="foreman", PYTHONUTF8="1"))
         self.assertEqual(proc.returncode, expected, proc.stdout + proc.stderr)
         result = json.loads(proc.stdout)
         self.assertEqual(result["ok"], expected == 0)
@@ -34,22 +34,22 @@ class DispatchTests(unittest.TestCase):
 
     def test_wait_drains_external_handoff_without_replaying_other_briefs(self):
         self.cli("add", "inspector", "--backend", "script", "--no-auto-start",
-                 "--brief", "[script:post <<< @general reviewed >>>]")
+                 "--brief", "[script:post <<< @foreman reviewed >>>]")
         self.cli("add", "author", "--backend", "script", "--wait",
                  "--brief", "[script:post <<< @inspector report >>>]")
-        with ColonizeEngine(self.root, auto_dispatch=False) as eng:
+        with SwarmEngine(self.root, auto_dispatch=False) as eng:
             posts = eng.store.read_all_posts()
             self.assertEqual([(p["sender"], p["text"]) for p in posts[2:]],
-                             [("author", "@inspector report"), ("inspector", "@general reviewed")])
+                             [("author", "@inspector report"), ("inspector", "@foreman reviewed")])
             self.assertEqual(len(eng.get_transcript("inspector")), 1)
 
     def test_worker_posts_to_custom_board_only(self):
-        with ColonizeEngine(self.root, state_dir=self.root/".colonize-it") as eng:
-            eng.colonize("add", name="ant", backend="script",
-                         brief="[script:post <<< @general ready >>>]")
+        with SwarmEngine(self.root, state_dir=self.root/".custom-board") as eng:
+            eng.swarm("add", name="ant", backend="script",
+                         brief="[script:post <<< @foreman ready >>>]")
             self.assertTrue(eng.dispatcher.wait_for_idle(5))
             self.assertEqual(eng.store.read_all_posts()[-1]["sender"], "ant")
-            self.assertFalse((self.root/".colonize").exists())
+            self.assertFalse((self.root/".swarm-it").exists())
 
     def test_cli_errors_and_timeouts_are_not_success(self):
         failure = self.cli("add", "ant", "--backend", "script", "--wait",
@@ -67,28 +67,28 @@ class DispatchTests(unittest.TestCase):
         def handler(req):
             prompts.append(req["prompt"])
             return dict(ok=len(prompts) > 1, session_id=None)
-        with ColonizeEngine(self.root) as eng:
+        with SwarmEngine(self.root) as eng:
             eng.register_callable("ant", handler)
-            eng.colonize("add", name="ant", backend="callable", brief="Test unicode Ё")
+            eng.swarm("add", name="ant", backend="callable", brief="Test unicode Ё")
             self.assertTrue(eng.dispatcher.wait_for_idle(5))
-            eng.colonize("model", name="ant", model="replacement")
+            eng.swarm("model", name="ant", model="replacement")
             self.assertTrue(eng.dispatcher.wait_for_idle(5))
             self.assertEqual(len(prompts), 2)
             self.assertIn("Test unicode Ё", prompts[1])
 
     def test_shutdown_drains_claimed_queue(self):
         gate = threading.Event()
-        with ColonizeEngine(self.root) as eng:
+        with SwarmEngine(self.root) as eng:
             eng.dispatcher.close()
-            eng.dispatcher = ColonyDispatcher(eng, max_workers=1)
+            eng.dispatcher = SwarmDispatcher(eng, max_workers=1)
             eng.register_callable("callable", lambda req: gate.wait(5))
             for name in ("ant", "bee"):
-                eng.colonize("add", name=name, backend="callable", brief="Wait")
+                eng.swarm("add", name=name, backend="callable", brief="Wait")
             eng.close()
             gate.set()
             self.assertTrue(eng.dispatcher.wait_for_idle(5))
             self.assertEqual(len(eng.get_transcript("bee")), 1)
-            self.assertTrue(all(m["state"] == "standby" for m in eng.colonize("status")["members"]))
+            self.assertTrue(all(m["state"] == "standby" for m in eng.swarm("status")["members"]))
 
     def test_codex_feature_warning_does_not_fail_successful_turn(self):
         warning = "Under-development features enabled: prefer_mxc. Under-development features are incomplete."
@@ -154,11 +154,11 @@ class DispatchTests(unittest.TestCase):
                 self.assertFalse(result["quota_exhausted"])
 
     def test_codex_sandbox_is_scoped_to_named_workers_and_process(self):
-        with ColonizeEngine(self.root, auto_dispatch=False, codex_full_access_for=("audit",)) as eng, patch.object(
+        with SwarmEngine(self.root, auto_dispatch=False, codex_full_access_for=("audit",)) as eng, patch.object(
             CodexAdapter, "run_turn", return_value=dict(ok=True, output="Test", events=[])
         ) as run:
             for name in ("audit", "audit2"):
-                eng.colonize("add", name=name, backend="codex", brief="Test")
+                eng.swarm("add", name=name, backend="codex", brief="Test")
                 eng.run_wave(name)
                 req = run.call_args.args[0]
                 self.assertEqual(req["codex_full_access"], name == "audit")
@@ -172,13 +172,13 @@ class DispatchTests(unittest.TestCase):
                     self.assertEqual("features.prefer_mxc=true" in cmd, os.name == "nt" and name != "audit")
                     if resume:
                         self.assertLess(cmd.index("--sandbox"), cmd.index("resume"))
-        with ColonizeEngine(self.root, auto_dispatch=False) as eng:
+        with SwarmEngine(self.root, auto_dispatch=False) as eng:
             self.assertFalse(eng.codex_full_access_for)
 
     def test_failed_script_post_is_visible(self):
-        with ColonizeEngine(self.root, auto_dispatch=False) as eng:
-            eng.colonize("add", name="ant", backend="script",
-                         brief="[script:post sector=unknown <<< @general ready >>>]")
+        with SwarmEngine(self.root, auto_dispatch=False) as eng:
+            eng.swarm("add", name="ant", backend="script",
+                         brief="[script:post sector=unknown <<< @foreman ready >>>]")
             result = eng.run_wave("ant")
             self.assertFalse(result["ok"])
             self.assertIn("unknown", result["errors"]["ant"])
@@ -186,10 +186,10 @@ class DispatchTests(unittest.TestCase):
     def test_live_cli_exit_without_report_is_not_success(self):
         events = [dict(type=kind, item={"type": "command_execution"})
                   for kind in ("item.started", "item.completed")]
-        with ColonizeEngine(self.root) as eng, patch.object(
+        with SwarmEngine(self.root) as eng, patch.object(
             CodexAdapter, "run_turn", return_value=dict(ok=True, output="Blocked", events=events)
         ):
-            eng.colonize("add", name="ant", backend="codex", brief="Test")
+            eng.swarm("add", name="ant", backend="codex", brief="Test")
             self.assertTrue(eng.dispatcher.wait_for_idle(5))
             entry = eng.get_transcript("ant")[-1]
             self.assertEqual(entry["tool_calls_count"], 1)
@@ -197,8 +197,8 @@ class DispatchTests(unittest.TestCase):
             self.assertIn("Board report", entry["error"])
 
     def test_missing_worktree_never_writes_in_parent(self):
-        with ColonizeEngine(self.root, auto_dispatch=False) as eng:
-            member = eng.colonize("add", name="ant", backend="script", workspace="worktree",
+        with SwarmEngine(self.root, auto_dispatch=False) as eng:
+            member = eng.swarm("add", name="ant", backend="script", workspace="worktree",
                                   brief="[script:write test.txt <<< wrong >>>]")["member"]
             path = Path(member["workspace_path"])
             path.rename(self.root/"saved")

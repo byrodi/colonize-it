@@ -15,11 +15,11 @@ class PortableSkillTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
-        self.skill = shutil.copytree(Path(__file__).resolve().parents[1]/"skills/colonize-it",
+        self.skill = shutil.copytree(Path(__file__).resolve().parents[1]/"skills/swarm-it",
                                      self.root/"portable copy", ignore=shutil.ignore_patterns("__pycache__"))
-        self.env = dict(os.environ, PYTHONPATH="", GEMINI_API_KEY="", COLONIZE_MEMBER="general")
-        self.cmd = [sys.executable, "-B", str(self.skill/"scripts/colonize.py"),
-                    "--workspace", str(self.root/"campaign")]
+        self.env = dict(os.environ, PYTHONPATH="", GEMINI_API_KEY="", SWARM_IT_MEMBER="foreman")
+        self.cmd = [sys.executable, "-B", str(self.skill/"scripts/swarm.py"),
+                    "--workspace", str(self.root/"project")]
 
     def cli(self, *args, data=None):
         proc = subprocess.run([*self.cmd,*args,"--json"],env=self.env,cwd=self.root,input=data,
@@ -37,13 +37,13 @@ class PortableSkillTests(unittest.TestCase):
                             data=None if len(args)==2 else message)
             self.assertIn(message,result["posts"][0]["text"])
             self.assertEqual(result["member"]["tier"],"low")
-        plan=dict(goal="Campaign",tasks_map={"ant":"Audit"},sectors=[dict(id="hq",tasks=["ant"])])
+        plan=dict(goal="Project",tasks_map={"ant":"Audit"},sectors=[dict(id="hq",tasks=["ant"])])
         (self.root/"plan.json").write_text(json.dumps(plan))
         for flag in ("--plan-file","--json-file"):
             self.cli("plan",flag,"plan.json")
             self.assertEqual(self.cli("plan")["plan"]["tasks"],plan["tasks_map"])
         self.assertEqual(self.cli("post","--text-file","orders.txt")["post"]["text"], message)
-        self.assertTrue(self.cli("post","--stdin",data="[captured] ready")["post"]["is_captured"])
+        self.assertTrue(self.cli("post","--stdin",data="[done] ready")["post"]["is_done"])
 
     def test_read_only_server_and_sse(self):
         self.cli("add","ant","inspect","--backend","script","--wait")
@@ -55,16 +55,16 @@ class PortableSkillTests(unittest.TestCase):
                 with urlopen(url+path,timeout=5) as res:
                     return res.read()
             page = get("/")
-            for label in (b"Overview", b"Board", b"Units", b"Pipelines", b"Signal Map"):
+            for label in (b"Overview", b"Board", b"Members", b"Pipelines", b"Graph"):
                 self.assertIn(b'role="tab">' + label, page)
-            self.assertIn(b"battleMap",get("/battlemap.js"))
+            self.assertIn(b"buildMap",get("/buildmap.js"))
             self.assertNotRegex(get("/app.js").decode(),r"\b(POST|PUT|DELETE|PATCH)\b")
             with urlopen(url+"/api/events",timeout=5) as events:
                 self.assertEqual(events.readline(),b"event: update\n")
                 events.readline()
                 events.readline()
-                (self.root/"campaign"/"test.png").write_bytes(b"png")
-                self.cli("post","--stdin",data="@general [captured] ok\nRecon: test.png | look")
+                (self.root/"project"/"test.png").write_bytes(b"png")
+                self.cli("post","--stdin",data="@foreman [done] ok\nRecon: test.png | look")
                 self.assertEqual(events.readline(),b"event: update\n")
             state=json.loads(get("/api/state"))
             self.assertEqual(set(state["model_tiers"]),{"low","medium","high"})
