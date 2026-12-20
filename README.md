@@ -1,3 +1,5 @@
+![Low, medium and high tier workers and the coordinator using their tools](.github/images/crew.gif)
+
 # Swarm It!
 
 Coordinate parallel coding sessions and track progress on a live pixel-art map.
@@ -36,8 +38,6 @@ Use only Codex.
 4. **Work in parallel.** Use a shared directory, separate Git worktrees or local clones. The coordinator integrates isolated changes.
 5. **Hand off results.** A board mention queues the next turn. Busy sessions finish their current turn first. Idle sessions make no model calls.
 6. **Verify independently.** A reviewer repeats the transfer and checks the ledger. If the check fails, the owners receive steps to reproduce it.
-
-![Low, medium and high tier workers and the coordinator using their tools](.github/images/crew.gif)
 
 ## Dashboard
 
