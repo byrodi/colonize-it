@@ -1,4 +1,4 @@
-![Low, medium and high tier workers and the coordinator using their tools](.github/images/crew.gif)
+![Swarm It! Four ants walk through a forest under twinkling stars](.github/images/marching-ants.gif)
 
 # Swarm It!
 
