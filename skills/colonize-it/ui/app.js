@@ -346,11 +346,18 @@ async function refreshState({ isSseUpdate = false } = {}) {
     }
 
     if (incoming && state.activeTab !== 'pipelines') {
+      const anchor = state.activeTab === 'comms' && !state.commsFollow && window.scrollY > 0
+        ? document.querySelector('#comms-feed .comms-post') : null;
+      const previousTop = anchor?.getBoundingClientRect().top;
       triggerAntennaSignal(state.posts.at(-1).sender, 1900);
+      if (anchor) {
+        const current = document.getElementById(anchor.id);
+        if (current) window.scrollBy(0, current.getBoundingClientRect().top - previousTop);
+      }
       if (state.activeTab === 'comms' && state.commsFollow) {
-        const latest = document.getElementById('comms-feed')?.lastElementChild;
+        const latest = document.querySelector('#comms-feed .comms-post');
         if (Number(latest?.dataset.postSeq) > prevHead) {
-          latest.scrollIntoView({ behavior: 'smooth', block: 'end' });
+          window.scrollTo({ top: 0, behavior: 'smooth' });
         }
       }
     } else if (state.activeTab !== 'pipelines' || !state.pipelineAnimating) {
@@ -1022,7 +1029,7 @@ function getFilteredCommsPosts() {
       if (!hay.includes(q)) return false;
     }
     return true;
-  });
+  }).reverse();
 }
 
 function renderComms() {
@@ -1187,7 +1194,7 @@ function renderComms() {
       ${postsHtml || '<p style="color:var(--text-muted);padding:16px 0;">No messages match your filter.</p>'}
     </div>
 
-    <button type="button" class="floating-latest-btn" id="btn-comms-latest"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v10"/><path d="m4.5 9.5 3.5 3.5 3.5-3.5"/></svg><span>Latest</span></button>
+    <button type="button" class="floating-oldest-btn" id="btn-comms-oldest"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v10"/><path d="m4.5 9.5 3.5 3.5 3.5-3.5"/></svg><span>Oldest</span></button>
   `;
 
   document.getElementById('comms-search').addEventListener('input', (e) => {
@@ -1255,11 +1262,11 @@ function renderComms() {
     renderComms();
     showToast(`Follow ${state.commsFollow ? 'enabled' : 'paused'}`);
   });
-  document.getElementById('btn-comms-latest')?.addEventListener('click', () => {
+  document.getElementById('btn-comms-oldest')?.addEventListener('click', () => {
     const feed = document.getElementById('comms-feed');
-    feed?.lastElementChild?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    feed?.lastElementChild?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
-  updateFloatingLatestVisibility();
+  updateFloatingOldestVisibility();
   panel.querySelectorAll('[data-pick-ch]').forEach((el) => {
     el.addEventListener('click', () => {
       state.commsSector = el.dataset.pickCh;
@@ -2095,15 +2102,15 @@ function handleKeyDown(e) {
   }
 }
 
-function updateFloatingLatestVisibility() {
-  const btn = document.getElementById('btn-comms-latest');
+function updateFloatingOldestVisibility() {
+  const btn = document.getElementById('btn-comms-oldest');
   if (!btn) return;
   if (state.activeTab !== 'comms') {
     btn.classList.remove('is-visible');
     return;
   }
   const distanceFromBottom = document.documentElement.scrollHeight - (window.scrollY + window.innerHeight);
-  btn.classList.toggle('is-visible', distanceFromBottom > 180);
+  btn.classList.toggle('is-visible', distanceFromBottom > 180 && !!document.querySelector('#comms-feed .comms-post'));
 }
 
 // === ACTIVE TAB DISPATCH ===
@@ -2127,7 +2134,7 @@ async function boot() {
   // Capture phase so filter clicks win over enclosing row/card handlers.
   document.addEventListener('click', handleCommsFilterClick, true);
   window.addEventListener('keydown', handleKeyDown);
-  window.addEventListener('scroll', updateFloatingLatestVisibility, { passive: true });
+  window.addEventListener('scroll', updateFloatingOldestVisibility, { passive: true });
   document.addEventListener('click', (e) => {
     if (state.commsOpenDropdown && !e.target.closest('[data-custom-select]')) {
       state.commsOpenDropdown = null;

@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.0 · 2026-12-20
+
+### Board
+
+- New messages appear at the top. Search results, filters and keyboard navigation follow the same newest-first order.
+- Use Oldest to jump down to the earliest matching message. Follow returns to the top when a matching message arrives. Pause Follow to keep reading older messages.
+
 ## v0.3.0 · 2026-12-20
 
 ### Campaign status

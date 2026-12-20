@@ -1586,7 +1586,7 @@ svg.px {
   color: #52525b;
 }
 
-.floating-latest-btn {
+.floating-oldest-btn {
   position: fixed;
   right: 20px;
   bottom: 18px;
@@ -1609,16 +1609,16 @@ svg.px {
   pointer-events: none;
   transition: opacity 160ms ease, transform 160ms ease, background 120ms ease, border-color 120ms ease;
 }
-.floating-latest-btn svg {
+.floating-oldest-btn svg {
   flex-shrink: 0;
   opacity: 0.85;
 }
-.floating-latest-btn.is-visible {
+.floating-oldest-btn.is-visible {
   opacity: 1;
   transform: translateY(0);
   pointer-events: auto;
 }
-.floating-latest-btn:hover {
+.floating-oldest-btn:hover {
   background: #232327;
   border-color: rgba(255, 255, 255, 0.2);
 }
