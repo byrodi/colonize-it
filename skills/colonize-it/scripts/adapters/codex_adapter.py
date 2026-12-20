@@ -244,6 +244,11 @@ def _is_resumable_codex_session(session_id: str | None) -> bool:
     return True
 
 
+def _is_feature_warning(message: str) -> bool:
+    # Codex can emit this startup warning as an error item even on success.
+    return message.strip().startswith("Under-development features enabled:")
+
+
 def parse_codex_jsonl(stdout_text: str) -> tuple[str | None, str, list[dict[str, Any]], list[str]]:
     """
     Parse `codex exec --json` JSONL stream.
@@ -299,7 +304,7 @@ def parse_codex_jsonl(stdout_text: str) -> tuple[str | None, str, list[dict[str,
                             messages.append("\n".join(parts).strip())
                 elif item_type == "error":
                     msg = item.get("message") or item.get("text")
-                    if msg:
+                    if msg and not _is_feature_warning(str(msg)):
                         errors.append(str(msg))
         elif ev_type in ("error", "turn.failed"):
             err_field = ev.get("error")
@@ -309,7 +314,8 @@ def parse_codex_jsonl(stdout_text: str) -> tuple[str | None, str, list[dict[str,
                 msg = str(err_field)
             else:
                 msg = str(ev.get("message") or "Codex turn failed")
-            errors.append(msg)
+            if ev_type == "turn.failed" or not _is_feature_warning(str(msg)):
+                errors.append(msg)
 
     output = "\n\n".join(m for m in messages if m).strip()
     if not output and plain_lines:

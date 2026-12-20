@@ -43,6 +43,19 @@ class BrowserTests(unittest.TestCase):
     def tearDown(self):
         self.assertEqual(self.errors, [])
 
+    def test_capture_before_timeout_and_new_assignment(self):
+        state = self.eng.store.load_colonize()
+        scout = next(m for m in state["members"] if m["name"] == "scout")
+        scout.update(error="Codex CLI turn timed out after 600s.", cursor=13)
+        self.eng.store.save_colonize(state)
+        self.eng.post_message("@general [captured] ready", sender="scout")
+        self.page.reload()
+        self.page.wait_for_selector("svg text:text-is('CAPTURED · 1/1')")
+        self.eng.post_message("@scout review again", sender="general")
+        self.page.wait_for_selector("svg text:text-is('STALLED · 0/1')")
+        self.page.click("[data-tab=members]")
+        self.page.wait_for_selector(".member-error-banner:has-text('timed out')", state="attached")
+
     def test_follow_filters_and_clear(self):
         p = self.page
         p.click("[data-tab=comms]")

@@ -90,6 +90,25 @@ class DispatchTests(unittest.TestCase):
             self.assertEqual(len(eng.get_transcript("bee")), 1)
             self.assertTrue(all(m["state"] == "standby" for m in eng.colonize("status")["members"]))
 
+    def test_codex_feature_warning_does_not_fail_successful_turn(self):
+        warning = "Under-development features enabled: prefer_mxc. Under-development features are incomplete."
+        req = dict(workspace_path=str(self.root), member={"name": "ant"})
+        with patch("adapters.codex_adapter.find_codex_launcher", return_value=["codex"]), patch("subprocess.run") as run:
+            for event in (dict(type="error", message=warning),
+                          dict(type="item.completed", item=dict(type="error", message=warning))):
+                for code, extra, ok in (
+                    (0, dict(type="turn.completed"), True),
+                    (1, dict(type="turn.completed"), False),
+                    (0, dict(type="turn.failed", message=warning), False),
+                    (0, dict(type="error", message="workspace unavailable"), False),
+                ):
+                    with self.subTest(event=event, code=code, extra=extra):
+                        stdout = json.dumps(event) + "\n" + json.dumps(extra)
+                        run.return_value = subprocess.CompletedProcess([], code, stdout, "")
+                        result = CodexAdapter().run_turn(req)
+                        self.assertEqual(result["ok"], ok, result)
+                        self.assertIn(event, result["events"])
+
     def test_adapters_distinguish_output_from_quota_errors(self):
         for adapter, module, launcher, prefix in (
             (CodexAdapter(), "codex_adapter", "find_codex_launcher", ["codex"]),

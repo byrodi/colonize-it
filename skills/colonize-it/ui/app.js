@@ -386,6 +386,19 @@ function connectSSE() {
   });
 }
 
+function taskStatus(name) {
+  const unit = getMember(name);
+  if (unit?.state === 'deployed') return 'Deployed';
+  const post = state.posts.findLast(p =>
+    (p.sender === name && (p.is_stall || p.is_captured)) ||
+    (p.mentions?.includes(name) && p.sender !== name && !p.is_captured));
+  // A report can land before CLI teardown times out. Keep the error in Units.
+  if (post?.is_captured && post.seq > (unit?.cursor ?? 0)) return 'Captured';
+  if (unit?.error || unit?.state === 'halted' || post?.is_stall) return 'Stalled';
+  if (post?.is_captured) return 'Captured';
+  return unit?.session_id || state.posts.some(p => p.sender === name) ? 'Explored' : 'Fog';
+}
+
 function deriveSectors() {
   const members = state.status.members || [];
   let rawSectors = Array.isArray(state.plan.sectors) ? state.plan.sectors : [];
@@ -404,16 +417,7 @@ function deriveSectors() {
   }
   return rawSectors.map((t) => {
       const taskNames = Array.isArray(t.tasks) ? t.tasks : [];
-      const flags = taskNames.map(name => {
-        const unit = getMember(name);
-        if (unit?.error || unit?.state==='halted') return 'Stalled';
-        if (unit?.state==='deployed') return 'Deployed';
-        const post = state.posts.findLast(p=>(p.sender===name && (p.is_stall || p.is_captured)) ||
-          (p.mentions?.includes(name) && p.sender!==name && !p.is_captured));
-        if (post?.is_stall) return 'Stalled';
-        if (post?.is_captured) return 'Captured';
-        return unit?.session_id || state.posts.some(p=>p.sender===name) ? 'Explored' : 'Fog';
-      });
+      const flags = taskNames.map(taskStatus);
       const capturedCount = flags.filter(f=>f==='Captured').length;
       const totalCount = Math.max(1,taskNames.length);
       const status = flags.includes('Stalled') ? 'Stalled' : capturedCount===totalCount ? 'Captured'
@@ -826,11 +830,12 @@ function renderOverview() {
   const checklistHtml = state.overviewProgressExpanded ? `
     <div class="card progress-checklist">
       ${sectors.flatMap((t) => t.taskNames.map((n) => {
-        const captured = state.posts.some((p) => p.sender === n && p.is_captured);
+        const status = taskStatus(n);
+        const captured = status === 'Captured';
         const desc = state.plan.tasks?.[n] || t.title;
         return `<div class="progress-check-row" data-filter-from="${escapeHtml(n)}">
           <span>${captured ? '<span style="color:var(--green);margin-right:6px;">✓</span>' : '<span style="color:var(--text-muted);margin-right:6px;">○</span>'}<strong>@${escapeHtml(n)}</strong> — ${escapeHtml(desc)}</span>
-          <span style="font-family:var(--mono);font-size:11px;color:${captured ? '#86efac' : 'var(--text-muted)'};">${captured ? 'captured' : (getMember(n)?.state || 'standby')}</span>
+          <span style="font-family:var(--mono);font-size:11px;color:${captured ? '#86efac' : 'var(--text-muted)'};">${status.toLowerCase()}</span>
         </div>`;
       })).join('')}
     </div>
