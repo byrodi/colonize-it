@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.3.0 · 2026-12-20
+
+### Campaign status
+
+- Codex startup warnings about under-development features such as `prefer_mxc` no longer pause successful turns. The event log keeps the warning. Failed turns and nonzero exit codes still trigger error handling.
+- The map and progress checklist keep a sector captured when a member reports completion before the CLI times out. The timeout remains visible in Units. A new assignment clears the previous completion.
+
 ## v0.2.0 · 2026-12-20
 
 ### Windows sandbox
