@@ -17,7 +17,7 @@ class PortableSkillTests(unittest.TestCase):
         self.root = Path(temp.name)
         self.skill = shutil.copytree(Path(__file__).resolve().parents[1]/"skills/swarm-it",
                                      self.root/"portable copy", ignore=shutil.ignore_patterns("__pycache__"))
-        self.env = dict(os.environ, PYTHONPATH="", GEMINI_API_KEY="", SWARM_IT_MEMBER="foreman")
+        self.env = dict(os.environ, PYTHONPATH="", GEMINI_API_KEY="", SWARM_IT_MEMBER="coordinator")
         self.cmd = [sys.executable, "-B", str(self.skill/"scripts/swarm.py"),
                     "--workspace", str(self.root/"project")]
 
@@ -64,7 +64,7 @@ class PortableSkillTests(unittest.TestCase):
                 events.readline()
                 events.readline()
                 (self.root/"project"/"test.png").write_bytes(b"png")
-                self.cli("post","--stdin",data="@foreman [done] ok\nRecon: test.png | look")
+                self.cli("post","--stdin",data="@coordinator [done] ok\nRecon: test.png | look")
                 self.assertEqual(events.readline(),b"event: update\n")
             state=json.loads(get("/api/state"))
             self.assertEqual(set(state["model_tiers"]),{"low","medium","high"})

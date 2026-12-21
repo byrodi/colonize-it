@@ -10,7 +10,7 @@ import threading
 import time
 from typing import Any, Iterator
 
-from .models import default_plan, make_member_record, now_iso
+from .models import MEMBER_ROLES, MEMBER_STATES, SwarmValidationError, default_plan, make_member_record, now_iso
 from .workspaces import ensure_git_exclude
 
 if os.name == "nt":
@@ -97,14 +97,14 @@ class SwarmStore:
             if not self.swarm_file.exists():
                 ts = now_iso()
                 coord = make_member_record(
-                    name="foreman",
-                    role="foreman",
-                    state="standby",
+                    name="coordinator",
+                    role="coordinator",
+                    state="waiting",
                     backend="codex",
                     workspace_mode="inherit",
                     workspace_path=str(self.workspace_dir),
                     sectors=["main"],
-                    added_by="foreman",
+                    added_by="coordinator",
                     cursor=0,
                     updated_at=ts,
                 )
@@ -118,15 +118,15 @@ class SwarmStore:
                         {
                             "name": "main",
                             "topic": "Team board",
-                            "creator": "foreman",
+                            "creator": "coordinator",
                             "archived": False,
-                            "subscribers": ["foreman"],
+                            "subscribers": ["coordinator"],
                         }
                     ],
                     "members": [coord],
                 }
                 self._atomic_write_json(self.swarm_file, initial_state)
-                self._ensure_member_logs("foreman")
+                self._ensure_member_logs("coordinator")
 
             if not self.comms_file.exists():
                 self.comms_file.write_text("", encoding="utf-8")
@@ -175,7 +175,7 @@ class SwarmStore:
         return fallback
 
     def load_swarm(self) -> dict[str, Any]:
-        """Load swarm.json and guarantee required foreman & main sector invariants."""
+        """Load swarm.json and guarantee required coordinator & main sector invariants."""
         with self.lock():
             state = self._read_json_with_retry(self.swarm_file, None)
             if not isinstance(state, dict):
@@ -188,29 +188,22 @@ class SwarmStore:
             sectors: list[dict[str, Any]] = state.setdefault("sectors", [])
             members: list[dict[str, Any]] = state.setdefault("members", [])
 
-            if not any(m.get("name") == "foreman" for m in members):
-                members.insert(
-                    0,
-                    make_member_record(
-                        name="foreman",
-                        role="foreman",
-                        state="standby",
-                        backend="codex",
-                        workspace_mode="inherit",
-                        workspace_path=str(self.workspace_dir),
-                        sectors=["main"],
-                        added_by="foreman",
-                        cursor=0,
-                    ),
-                )
+            for member in members:
+                if member.get("role") not in MEMBER_ROLES:
+                    raise SwarmValidationError(f"Unknown member role: {member.get('role')!r}")
+                if member.get("state") not in MEMBER_STATES:
+                    raise SwarmValidationError(f"Unknown member state: {member.get('state')!r}")
+            coordinators = [m["name"] for m in members if m["role"] == "coordinator"]
+            if coordinators != ["coordinator"]:
+                raise SwarmValidationError("A swarm requires exactly one coordinator named 'coordinator'.")
 
-            active_names = [m["name"] for m in members if m.get("state") != "retired"]
+            active_names = [m["name"] for m in members if m.get("state") != "removed"]
             main_ch = next((c for c in sectors if c.get("name") == "main"), None)
             if main_ch is None:
                 main_ch = {
                     "name": "main",
                     "topic": "Team board",
-                    "creator": "foreman",
+                    "creator": "coordinator",
                     "archived": False,
                     "subscribers": active_names,
                 }

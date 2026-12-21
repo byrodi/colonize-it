@@ -26,7 +26,7 @@ def _isolated_path(state_dir: Path, mode: str, member_name: str) -> Path:
 
 
 def validate_cleanup(*, workspace_dir: Path, state_dir: Path, member: dict[str, Any]) -> Path | None:
-    """Validate persisted ownership before retiring a worker and again before removal."""
+    """Validate persisted ownership before removing a worker and again before removal."""
     mode = member.get("workspace_mode", "inherit")
     if mode == "inherit":
         return None
@@ -182,7 +182,7 @@ def provision_workspace(
 
 
 def cleanup_workspace(*, workspace_dir: Path, state_dir: Path, member: dict[str, Any]) -> None:
-    """Permanently delete a member's Git worktree or 'branch' clone on retirement."""
+    """Permanently delete a member's Git worktree or 'branch' clone on removal."""
     target = validate_cleanup(workspace_dir=workspace_dir, state_dir=state_dir, member=member)
     if target is None or not target.exists():
         return

@@ -26,7 +26,7 @@ const state = {
     head_seq: 0,
     done: false,
     open_comms: '',
-    sectors: [{ name: 'main', topic: 'Default sector', creator: 'foreman', archived: false, subscribers: [] }],
+    sectors: [{ name: 'main', topic: 'Default sector', creator: 'coordinator', archived: false, subscribers: [] }],
     members: [],
   },
   plan: { goal: { title: '', line: '' }, tasks: {}, sectors: [] },
@@ -52,7 +52,7 @@ const state = {
   selectedCommsSeq: null,
   highlightedCommsSeq: null,
   composerSector: 'main',
-  composerSender: 'foreman',
+  composerSender: 'coordinator',
   composerText: '',
   mentionPopupIndex: 0,
   mentionPopupItems: [],
@@ -60,7 +60,7 @@ const state = {
 
   // Members tab
   memberSearch: '',
-  retiredExpanded: false,
+  removedExpanded: false,
 
   // Transient antenna @mention signals: { [memberName]: 'send' }
   activeSignals: {},
@@ -104,7 +104,7 @@ function getMember(name) {
 }
 
 function getActiveMembers() {
-  return state.status.members.filter((m) => m.state !== 'retired');
+  return state.status.members.filter((m) => m.state !== 'removed');
 }
 
 function getWorkspaceLabel(pathStr) {
@@ -137,13 +137,16 @@ function elapsedSecondsBetween(firstIso, curIso) {
   return Math.max(0, Math.round((b - a) / 1000));
 }
 
+const readyTag = /^\s*(?:@#?[a-z0-9_-]+[\s,;:-]*)*\[ready\](?=\s|$|[:.,;!?-])/i;
+
 function classifyPostKind(post) {
   if (!post) return 'chat';
   if (post.is_stall) return 'stall';
   const text = String(post.text || '');
   const lower = text.toLowerCase();
   if (post.is_done) return 'done';
-  if (post.sender === 'foreman' && (post.mentions || []).length > 0) {
+  if (readyTag.test(text)) return 'handoff';
+  if (post.sender === 'coordinator' && (post.mentions || []).length > 0) {
     return 'dispatch';
   }
   if (/^\s*(?:@[a-z0-9_-]+\s+)*\[?bug\]?/i.test(text) || /\b(bug found|fail(?:ed|ing|ure)?|broken|error:|regression|mismatch)\b/.test(lower)) {
@@ -151,9 +154,6 @@ function classifyPostKind(post) {
   }
   if (/\b(fix(?:ed|ing)?|patch(?:ed)?|resolved)\b/.test(lower)) {
     return 'fix';
-  }
-  if (/\[ready\]/.test(lower) || /\b(ready for review|please verify|check diffs)\b/.test(lower)) {
-    return 'handoff';
   }
   return 'chat';
 }
@@ -253,26 +253,12 @@ function formatMarkdownBody(rawText) {
   }).join('');
 }
 
-function describeMemberVisualStatus(member, antState, { isSending = false, status = null } = {}) {
-  if (isSending) return { icon: '📡', label: 'Sending msg', tone: 'send' };
-  if (!member || antState === 'retired' || member.state === 'retired') {
-    return { icon: '✕', label: 'Retired', tone: 'muted' };
-  }
-  if (member.error || status === 'Blocked') {
-    return { icon: '⚠', label: 'Blocked', tone: 'muted' };
-  }
-  if (status === 'Done') return { icon: '✓', label: 'Done', tone: 'done' };
-  if (antState === 'working') {
-    const raw = String(member.last_snippet || '').trim();
-    const lower = raw.toLowerCase();
-    if (/edit|write|implement|patch/.test(lower)) return { icon: '✎', label: 'Editing code', tone: 'working' };
-    if (/read|inspect|search|check/.test(lower)) return { icon: '🔍', label: 'Reading files', tone: 'working' };
-    if (/test|pytest|unittest|run\b/.test(lower)) return { icon: '>_', label: 'Running tests', tone: 'working' };
-    if (/fix/.test(lower)) return { icon: '🔧', label: 'Fixing bug', tone: 'working' };
-    return { icon: '⚙', label: 'In Progress', tone: 'working' };
-  }
-  return { icon: '💤', label: 'Standby', tone: 'sleep' };
-}
+const memberStates = {
+  working: { icon: '⚙', label: 'Working', tone: 'working' },
+  waiting: { icon: '💤', label: 'Waiting', tone: 'sleep' },
+  stopped: { icon: '⚠', label: 'Stopped', tone: 'muted' },
+  removed: { icon: '✕', label: 'Removed', tone: 'muted' },
+};
 
 let toastTimer = null;
 function showToast(msg, isError = false) {
@@ -405,7 +391,7 @@ function taskStatus(name) {
     isNewAssignment(p, name));
   // A report can land before CLI teardown times out. Keep the error in Members.
   if (post?.is_done && post.seq > (worker?.cursor ?? 0)) return 'Done';
-  if (worker?.error || worker?.state === 'halted' || post?.is_stall) return 'Blocked';
+  if (worker?.error || worker?.state === 'stopped' || post?.is_stall) return 'Blocked';
   if (post?.is_done) return 'Done';
   return worker?.session_id || state.posts.some(p => p.sender === name) ? 'Waiting' : 'Not Started';
 }
@@ -417,7 +403,7 @@ function deriveSectors() {
   if (!rawSectors.length) {
     const groups = new Map();
     for (const m of members) {
-      if (['foreman','monitor','chronicle'].includes(m.role) || m.state==='retired') continue;
+      if (['coordinator','monitor','reporter'].includes(m.role) || m.state==='removed') continue;
       const names = m.sectors.filter(c=>c!=='main');
       for (const id of names.length ? names : [m.name]) {
         if (!groups.has(id)) groups.set(id,{id,title:id,tasks:[]});
@@ -464,7 +450,7 @@ function deriveSectors() {
 
 function buildStepsFromPosts(postsList, stations, fallbackDetail = '') {
   const stationSet = new Set(stations);
-  const nonCoordSet = new Set(stations.filter((s) => s !== 'foreman'));
+  const nonCoordSet = new Set(stations.filter((s) => s !== 'coordinator'));
   const steps = [];
 
   for (const p of postsList) {
@@ -477,34 +463,37 @@ function buildStepsFromPosts(postsList, stations, fallbackDetail = '') {
 
     const from = p.sender;
     const to = mentions.find(m => stationSet.has(m)) || mentions.find(m => getMember(m)) ||
-      (!mentions.length && from !== 'foreman' ? 'foreman' : null);
+      (!mentions.length && from !== 'coordinator' ? 'coordinator' : null);
     if (!to || !getMember(from)) continue;
 
     const kind = classifyPostKind(p);
     let foodType = 'task';
     if (kind === 'bug' || kind === 'stall') foodType = 'bug';
-    else if (kind === 'done' && (getMember(from)?.role === 'inspector' || to === 'foreman')) foodType = 'done';
-    else if (kind === 'done' || kind === 'handoff' || kind === 'fix') foodType = 'review';
+    else if (kind === 'done') foodType = 'done';
+    else if (kind === 'handoff' || kind === 'fix') foodType = 'review';
     else if (kind === 'dispatch') foodType = 'task';
-    else foodType = from === 'foreman' ? 'task' : 'review';
+    else foodType = from === 'coordinator' ? 'task' : 'review';
 
     const cleanBody = String(p.text || '').trim();
+    const verified = kind === 'done' && getMember(from)?.role === 'reviewer';
     const shortTitle =
       kind === 'dispatch' ? `Coordinator briefs @${to}`
         : kind === 'bug' ? `@${from} reports issue → @${to}`
           : kind === 'stall' ? `Blocker → @${to}`
             : kind === 'fix' ? `@${from} sends fix → @${to}`
-              : (foodType === 'done' ? `@${from} verified → @${to}`
-                : kind === 'done' ? `@${from} ready for review → @${to}`
-                  : `@${from} → @${to}`);
+              : verified ? `@${from} verified → @${to}`
+              : kind === 'done' ? `@${from} completed work → @${to}`
+              : kind === 'handoff' ? `@${from} ready for review → @${to}`
+              : `@${from} → @${to}`;
 
     const chipWord =
       kind === 'dispatch' ? 'Brief'
         : kind === 'bug' ? 'Bug!'
           : kind === 'stall' ? 'Blocked'
             : kind === 'fix' ? 'Fix'
-              : foodType === 'done' ? 'Verified'
-                : kind === 'done' ? 'Ready'
+              : verified ? 'Verified'
+                : kind === 'done' ? 'Done'
+                : kind === 'handoff' ? 'Ready'
                   : 'Update';
 
     const codeBlock = extractFirstCodeBlock(cleanBody);
@@ -535,13 +524,13 @@ function derivePipelines() {
   // Only original owners select posts. External handoff partners appear as
   // endpoints without pulling their other conversations into this pipeline.
   function track(owners, detail) {
-    const focus = [...new Set(['foreman', ...owners])];
+    const focus = [...new Set(['coordinator', ...owners])];
     const steps = buildStepsFromPosts(state.posts, focus, detail);
     const stations = [...new Set([...focus, ...steps.flatMap(s => [s.from, s.to])])];
     return {stations, steps};
   }
   const nonSysWorkers = members
-    .filter((m) => m.role !== 'foreman' && m.role !== 'monitor' && m.role !== 'chronicle' && m.state !== 'retired')
+    .filter((m) => m.role !== 'coordinator' && m.role !== 'monitor' && m.role !== 'reporter' && m.state !== 'removed')
     .map((m) => m.name);
   const result = [];
 
@@ -629,7 +618,7 @@ function derivePipelines() {
     for (const ch of areaSectors) {
       const chPosts = state.posts.filter((p) => p.sector === ch.name);
       if (!chPosts.length) continue;
-      const actors = new Set(['foreman']);
+      const actors = new Set(['coordinator']);
       chPosts.forEach((p) => {
         if (memberNames.has(p.sender)) actors.add(p.sender);
         (p.mentions || []).forEach((m) => { if (memberNames.has(m)) actors.add(m); });
@@ -674,7 +663,7 @@ function syncHeader() {
   if (titleEl) titleEl.textContent = goalTitle ? `${title} · ${goalTitle}` : title;
   const titleIconEl = document.getElementById('swarm-title-icon');
   if (titleIconEl) {
-    titleIconEl.innerHTML = renderSideAntSVG('foreman', { role: 'foreman', antennaSignal: state.activeSignals.foreman, width: 70, height: 36 });
+    titleIconEl.innerHTML = renderSideAntSVG('coordinator', { role: 'coordinator', antennaSignal: state.activeSignals.coordinator, width: 70, height: 36 });
   }
 
   const members = state.status.members || [];
@@ -736,8 +725,8 @@ function applyCommsFilter({ from, to, sector }) {
 }
 
 function openOverviewForMember(name) {
-  // Workers get their own Overview slice; the foreman owns the whole swarm, so show everything.
-  const isWorker = (state.status.members || []).some((m) => m.name === name && m.role !== 'foreman');
+  // Workers get their own Overview slice; the coordinator owns the whole swarm, so show everything.
+  const isWorker = (state.status.members || []).some((m) => m.name === name && m.role !== 'coordinator');
   state.zone = null;
   state.overviewTeamFilter = isWorker ? name : 'all';
   if (state.activeTab === 'overview') renderOverview();
@@ -774,10 +763,10 @@ function switchTab(tab) {
 // === RENDER: OVERVIEW ===
 function isMemberInReview(name) {
   const m = getMember(name);
-  if (!m || m.state === 'retired') return false;
+  if (!m || m.state === 'removed') return false;
   const last = state.posts.findLast(p => p.sender === name || isNewAssignment(p, name));
   return last?.sender === name && !last.is_done && !last.is_stall &&
-    /\[ready\]/i.test(last.text || '') && last.mentions?.some(n => getMember(n)?.role === 'inspector');
+    readyTag.test(last.text || '') && last.mentions?.some(n => getMember(n)?.role === 'reviewer');
 }
 
 function renderOverview() {
@@ -796,9 +785,9 @@ function renderOverview() {
   const totalTasks = sectors.reduce((acc, t) => acc + t.totalCount, 0);
   const openSectors = sectors.filter((t) => t.status !== 'Done').length;
   const inReviewCount = sectors.reduce((acc, t) => acc + t.reviewCount, 0);
-  const coord = getMember('foreman') || { name: 'foreman', role: 'foreman', state: 'standby', last_snippet: 'Coordinates the team and reviews results.' };
-  const teamMembers = members.filter((m) => m.name !== 'foreman');
-  const trioIds = teamMembers.filter((m) => m.state !== 'retired').slice(0, 3).map((m) => m.name);
+  const coord = getMember('coordinator') || { name: 'coordinator', role: 'coordinator', state: 'waiting', last_snippet: 'Coordinates the team and reviews results.' };
+  const teamMembers = members.filter((m) => m.name !== 'coordinator');
+  const trioIds = teamMembers.filter((m) => m.state !== 'removed').slice(0, 3).map((m) => m.name);
 
   // Real circular SVG progress ring arc
   const ringR = 7;
@@ -834,7 +823,7 @@ function renderOverview() {
           </div>
         </div>`;
       }).join('')
-    : `<div class="running-row"><span style="color:var(--text-dim);">${teamFilter === 'all' ? 'All members are standing by.' : `@${escapeHtml(teamFilter)} standing by.`}</span></div>`;
+    : `<div class="running-row"><span style="color:var(--text-dim);">${teamFilter === 'all' ? 'No active members.' : `@${escapeHtml(teamFilter)} is ${escapeHtml(getMember(teamFilter)?.state || 'unavailable')}.`}</span></div>`;
 
   const checklistHtml = state.overviewProgressExpanded ? `
     <div class="card progress-checklist">
@@ -882,7 +871,7 @@ function renderOverview() {
           </div>
           <p class="sector-desc">${escapeHtml(t.goal || t.taskNames.map((n) => `@${n}`).join(', '))}</p>
           <div class="sector-footer">
-            <div class="sector-now">${t.nowText ? `<strong>Now</strong> ${escapeHtml(t.nowText)}` : '<span style="color:var(--text-muted);">Standing by</span>'}</div>
+            <div class="sector-now">${t.nowText ? `<strong>Now</strong> ${escapeHtml(t.nowText)}` : '<span style="color:var(--text-muted);">Waiting</span>'}</div>
             ${t.pipelineId ? `<button type="button" class="pipeline-link-btn" data-open-pipeline="${escapeHtml(t.pipelineId)}">Pipeline →</button>` : ''}
           </div>
           ${expandedHtml}
@@ -940,8 +929,8 @@ function renderOverview() {
     <div class="sectors-list">${sectorsHtml}</div>
 
     <h3 class="section-label"><span>Project team</span></h3>
-    <div class="card coord-card" data-filter-from="foreman">
-      ${renderAvatarTile('foreman', { size: 52, state: coord.state, role: 'foreman', showStatusDot: false, antennaSignal: state.activeSignals.foreman || null })}
+    <div class="card coord-card" data-filter-from="coordinator">
+      ${renderAvatarTile('coordinator', { size: 52, state: coord.state, role: 'coordinator', showStatusDot: false, antennaSignal: state.activeSignals.coordinator || null })}
       <div style="min-width:0;flex:1;">
         <div class="coord-name">Coordinator</div>
         <div class="coord-desc">${escapeHtml(coord.last_snippet || `${coord.backend || 'codex'}:${coord.model || 'default'} · plans, dispatches, and verifies results`)}</div>
@@ -1058,6 +1047,7 @@ function renderComms() {
     const kindBadge =
       p.is_done ? '<span class="kind-chip done">done</span>'
         : p.is_stall ? '<span class="kind-chip stall">blocked</span>'
+          : kind === 'handoff' ? '<span class="kind-chip handoff">ready</span>'
           : kind === 'bug' ? '<span class="kind-chip bug">bug</span>'
             : kind === 'fix' ? '<span class="kind-chip fix">fix</span>'
               : '';
@@ -1076,7 +1066,7 @@ function renderComms() {
       <div data-filter-from="${escapeHtml(p.sender)}">
         ${renderAvatarTile(p.sender, {
           size: 38,
-          state: sender ? sender.state : 'standby',
+          state: sender ? sender.state : 'waiting',
           role: sender ? sender.role : 'worker',
           showStatusDot: false,
           antennaSignal: state.activeSignals[p.sender] || null,
@@ -1138,8 +1128,8 @@ function renderComms() {
   const senderPillsHtml = memberList.map((m) => {
     const count = senderCounts[m.name] || 0;
     const isIncluded = !hasSenderSelection || state.commsSelectedSenders.includes(m.name);
-    const isRetired = m.state === 'retired';
-    return `<button type="button" class="sender-count-pill ${isIncluded ? 'is-included' : 'is-dimmed'} ${isRetired ? 'is-retired' : ''}" data-pick-sender="${escapeHtml(m.name)}" aria-pressed="${isIncluded}" title="Toggle posts from @${escapeHtml(m.name)}">
+    const isRemoved = m.state === 'removed';
+    return `<button type="button" class="sender-count-pill ${isIncluded ? 'is-included' : 'is-dimmed'} ${isRemoved ? 'is-removed' : ''}" data-pick-sender="${escapeHtml(m.name)}" aria-pressed="${isIncluded}" title="Toggle posts from @${escapeHtml(m.name)}">
       <span class="sender-pill-name">@${escapeHtml(m.name)}</span>
       <span class="sender-pill-count">${count}</span>
     </button>`;
@@ -1300,19 +1290,20 @@ function renderMembers() {
   const panel = document.getElementById('panel-members');
   const q = state.memberSearch.trim().toLowerCase();
   const members = state.status.members || [];
-  const roleLabel = m => m.role === 'foreman' ? 'Coordinator' : m.role;
-  const match = (m) => !q || `${m.name} ${roleLabel(m)} ${m.backend} ${m.model} ${m.workspace_mode} ${m.last_snippet || ''} ${(m.sectors || []).join(' ')}`.toLowerCase().includes(q);
+  const match = (m) => !q || `${m.name} ${m.role} ${m.backend} ${m.model} ${m.workspace_mode} ${m.last_snippet || ''} ${(m.sectors || []).join(' ')}`.toLowerCase().includes(q);
 
-  const coord = members.find((m) => m.name === 'foreman');
-  const active = members.filter((m) => m.name !== 'foreman' && m.state === 'working' && match(m));
-  const standby = members.filter((m) => m.name !== 'foreman' && (m.state === 'standby' || m.state === 'halted') && match(m));
-  const retired = members.filter((m) => m.name !== 'foreman' && m.state === 'retired' && match(m));
+  const coord = members.find((m) => m.name === 'coordinator');
+  const active = members.filter((m) => m.name !== 'coordinator' && m.state === 'working' && match(m));
+  const waiting = members.filter((m) => m.name !== 'coordinator' && m.state === 'waiting' && match(m));
+  const stopped = members.filter((m) => m.state === 'stopped' && match(m));
+  const removed = members.filter((m) => m.name !== 'coordinator' && m.state === 'removed' && match(m));
 
   const renderRow = (m) => {
-    const statusInfo = describeMemberVisualStatus(m, m.state, { isSending: state.activeSignals[m.name] === 'send', status: taskStatus(m.name) });
+    const statusInfo = memberStates[m.state];
+    const task = m.state === 'waiting' && m.role !== 'coordinator' ? taskStatus(m.name) : null;
     const spec = state.models.find(r=>r.id===m.model && r.backend===m.backend);
     const seqText = m.last_seq ? ` · #${m.last_seq}` : '';
-    const briefText = state.plan.tasks?.[m.name] || (m.name === 'foreman' ? 'Coordinates the team, splits tasks, reviews outcomes.' : `${m.role} added by @${m.added_by || 'foreman'}`);
+    const briefText = state.plan.tasks?.[m.name] || (m.name === 'coordinator' ? 'Coordinates the team, splits tasks, reviews outcomes.' : `${m.role} added by @${m.added_by || 'coordinator'}`);
     const chChips = (m.sectors || ['main']).map((c) => `#${c}`).join(' ');
     const wsClass = m.workspace_mode === 'worktree' ? 'worktree' : m.workspace_mode === 'branch' ? 'branch' : '';
 
@@ -1322,12 +1313,13 @@ function renderMembers() {
         <div style="min-width:0;flex:1;">
           <div class="member-row-name">
             <span>@${escapeHtml(m.name)}</span>
-            ${renderTierBadge(m.tier)}<span class="role-chip ${escapeHtml(m.role)}">${escapeHtml(roleLabel(m))}</span>
+            ${renderTierBadge(m.tier)}<span class="role-chip ${escapeHtml(m.role)}">${escapeHtml(m.role)}</span>
             <span class="status-micro-pill ${escapeHtml(statusInfo.tone)}">${escapeHtml(statusInfo.icon)} ${escapeHtml(statusInfo.label)}</span>
+            ${task === 'Blocked' || task === 'Done' ? `<span class="status-micro-pill ${task === 'Done' ? 'done' : 'muted'}">Task ${task}</span>` : ''}
             <span class="ws-chip ${wsClass}" title="${escapeHtml(m.workspace_path || '')}">${escapeHtml(m.workspace_mode || 'inherit')}</span>
           </div>
           <div class="member-row-sub">${escapeHtml(briefText)}</div>
-          <div class="member-row-action">${escapeHtml(m.last_snippet || (m.state === 'retired' ? 'Permanently retired' : 'No posts yet'))}</div>
+          <div class="member-row-action">${escapeHtml(m.last_snippet || (m.state === 'removed' ? 'Permanently removed' : 'No posts yet'))}</div>
           <div class="member-row-tags">
             <span>${escapeHtml(chChips)}</span>
             ${m.added_by ? `<span>· by @${escapeHtml(m.added_by)}</span>` : ''}
@@ -1352,18 +1344,22 @@ function renderMembers() {
 
     ${coord && match(coord) ? renderRow(coord) : ''}
 
-    <div class="members-group-title">Active <span style="color:var(--text-dim);">${active.length}</span></div>
+    <div class="members-group-title">Working <span style="color:var(--text-dim);">${active.length}</span></div>
     ${active.map(renderRow).join('') || '<div style="color:var(--text-muted);padding:8px 10px;">No active workers.</div>'}
 
-    <div class="members-group-title">Standing by <span style="color:var(--text-dim);">${standby.length}</span></div>
-    ${standby.map(renderRow).join('') || '<div style="color:var(--text-muted);padding:8px 10px;">No one is on standby.</div>'}
+    <div class="members-group-title">Waiting <span style="color:var(--text-dim);">${waiting.length}</span></div>
+    ${waiting.map(renderRow).join('') || '<div style="color:var(--text-muted);padding:8px 10px;">No one is waiting.</div>'}
 
-    ${retired.length ? `
-      <div class="members-group-title" style="cursor:pointer;" id="toggle-retired">
-        <span>${state.retiredExpanded ? '▾' : '▸'} Retired</span>
-        <span style="color:var(--text-dim);">${retired.length}</span>
+    ${stopped.length ? `
+      <div class="members-group-title">Stopped <span>${stopped.length}</span></div>
+      ${stopped.map(renderRow).join('')}
+    ` : ''}
+    ${removed.length ? `
+      <div class="members-group-title" style="cursor:pointer;" id="toggle-removed">
+        <span>${state.removedExpanded ? '▾' : '▸'} Removed</span>
+        <span style="color:var(--text-dim);">${removed.length}</span>
       </div>
-      ${state.retiredExpanded ? retired.map(renderRow).join('') : ''}
+      ${state.removedExpanded ? removed.map(renderRow).join('') : ''}
     ` : ''}
   `;
 
@@ -1382,8 +1378,8 @@ function renderMembers() {
     const next = document.getElementById('member-search');
     if (next) { next.focus(); next.setSelectionRange(pos, pos); }
   });
-  document.getElementById('toggle-retired')?.addEventListener('click', () => {
-    state.retiredExpanded = !state.retiredExpanded;
+  document.getElementById('toggle-removed')?.addEventListener('click', () => {
+    state.removedExpanded = !state.removedExpanded;
     renderMembers();
   });
 }
@@ -1474,7 +1470,7 @@ function buildGraphView() {
       </div>
     </div>
     <div class="comms-post-body">${formatMarkdownBody(currentPost.text)}</div>
-  ` : '<div style="color:var(--text-muted);">Standby for the first Board post.</div>';
+  ` : '<div style="color:var(--text-muted);">Waiting for the first Board post.</div>';
 
   return { svg, roster, metaHtml, cardHtml, maxSeq, isAtLive, currentPost };
 }
@@ -1490,11 +1486,11 @@ function bindGraphCardLinks(root) {
 
 let graphNeedsCenter = true;
 
-function centerStageOnForeman(stage) {
+function centerStageOnCoordinator(stage) {
   if (!stage) return;
   const maxLeft = Math.max(0, stage.scrollWidth - stage.clientWidth);
   const maxTop = Math.max(0, stage.scrollHeight - stage.clientHeight);
-  const coord = stage.querySelector('[data-overview-member="foreman"]');
+  const coord = stage.querySelector('[data-overview-member="coordinator"]');
   if (coord && (maxLeft > 0 || maxTop > 0)) {
     const sRect = stage.getBoundingClientRect();
     const cRect = coord.getBoundingClientRect();
@@ -1556,8 +1552,8 @@ function renderGraph() {
   const stage = document.getElementById('colony-stage');
   if (graphNeedsCenter || !prevStage) {
     graphNeedsCenter = false;
-    centerStageOnForeman(stage);
-    requestAnimationFrame(() => centerStageOnForeman(document.getElementById('colony-stage')));
+    centerStageOnCoordinator(stage);
+    requestAnimationFrame(() => centerStageOnCoordinator(document.getElementById('colony-stage')));
   } else if (stage) {
     stage.scrollLeft = prevScrollLeft;
     stage.scrollTop = prevScrollTop;
@@ -1827,7 +1823,7 @@ function renderPipelines() {
 
     let x = homeX;
     let facing = 'right';
-    let antState = m?.state || 'standby';
+    let antState = m?.state || 'waiting';
     let food = null;
     let signal = state.activeSignals[name] || null;
 
@@ -1846,7 +1842,7 @@ function renderPipelines() {
         antState = 'handoff';
         signal = null;
         food = state.pipelineCarrier.phase === 'handoff' ? null : state.pipelineFood;
-      } else if (isHolder && antState !== 'retired') {
+      } else if (isHolder && antState !== 'removed') {
         antState = 'working';
         food = state.pipelineFood;
       }
@@ -1862,7 +1858,7 @@ function renderPipelines() {
         task: { cls: 'working', text: '✎ Implementing' },
         review: { cls: 'working', text: '🔍 Verifying' },
         bug: { cls: 'bug', text: '🐛 Fixing bug' },
-        done: { cls: 'done', text: '✓ Approved' },
+        done: { cls: 'done', text: '✓ Done' },
       };
       const meta = holderMap[state.pipelineFood] || holderMap.task;
       actionPillHtml = `<span class="pipeline-action-pill ${meta.cls}">${meta.text}</span>`;
@@ -1888,7 +1884,7 @@ function renderPipelines() {
     : '';
 
   const stageLabel = !step
-    ? `${pipe.title}: standing by for handoffs`
+    ? `${pipe.title}: waiting for handoffs`
     : state.pipelineCarrier
       ? state.pipelineCarrier.phase === 'outbound'
         ? `@${state.pipelineCarrier.id} passing the ${state.pipelineCarrier.foodType} update → @${state.pipelineCarrier.to}`
@@ -1926,7 +1922,7 @@ function renderPipelines() {
       ${step ? `
         <div class="comms-post-header">
           <div class="comms-post-who">
-            <span class="kind-chip ${step.kind === 'bug' ? 'bug' : step.kind === 'stall' ? 'stall' : step.foodType === 'done' ? 'done' : step.kind === 'handoff' ? 'handoff' : 'fix'}">${escapeHtml(step.kind === 'stall' ? 'Blocked' : step.kind)}</span>
+            <span class="kind-chip ${step.kind === 'bug' ? 'bug' : step.kind === 'stall' ? 'stall' : step.foodType === 'done' ? 'done' : step.kind === 'handoff' ? 'handoff' : 'fix'}">${escapeHtml(step.kind === 'stall' ? 'Blocked' : step.kind === 'handoff' ? 'Ready' : step.kind)}</span>
             <span class="sender-handle">${escapeHtml(step.title)}</span>
             <span class="post-sector-tag" data-filter-sector="${escapeHtml(step.sector || 'main')}">#${escapeHtml(step.sector || 'main')}</span>
           </div>
@@ -1939,7 +1935,7 @@ function renderPipelines() {
         <span class="legend-item"><span class="food-dot task"></span>Work order</span>
         <span class="legend-item"><span class="food-dot review"></span>Review</span>
         <span class="legend-item"><span class="food-dot bug"></span>Issue</span>
-        <span class="legend-item"><span class="food-dot done"></span>Approved</span>
+        <span class="legend-item"><span class="food-dot done"></span>Done</span>
       </div>
     </div>
   `;

@@ -17,7 +17,7 @@ function blueprint() {
 }
 
 function layout(crew) {
-  const positions = new Map([['foreman',[0,0]]]);
+  const positions = new Map([['coordinator',[0,0]]]);
   // Use concentric rings, leaving room for names between workers.
   let start=0, ring=0;
   while (start<crew.length) {
@@ -68,9 +68,9 @@ export function buildConnections({members,visiblePosts,currentPost,activeSignals
   }
   const visible=members.filter(m=>{
     const {sent,received}=counts.get(m.name);
-    return !hideInactive || m.name==='foreman' || (m.state!=='retired' && (sent || received));
+    return !hideInactive || m.name==='coordinator' || (m.state!=='removed' && (sent || received));
   });
-  const {positions,radius}=layout(visible.filter(m=>m.name!=='foreman'));
+  const {positions,radius}=layout(visible.filter(m=>m.name!=='coordinator'));
   const sender=currentPost?.sender;
   const half=radius+34;
   let paths='', contacts='', roster='';
@@ -85,11 +85,11 @@ export function buildConnections({members,visiblePosts,currentPost,activeSignals
   }
   for (const m of visible) {
     const [x,y]=positions.get(m.name);
-    const foreman=m.name==='foreman', tx=sender===m.name, rx=targets.includes(m.name);
-    const color=tx?'#ffcd70':rx?'#8cffe0':foreman?'#ffdf96':'#d0efde';
+    const coordinator=m.name==='coordinator', tx=sender===m.name, rx=targets.includes(m.name);
+    const color=tx?'#ffcd70':rx?'#8cffe0':coordinator?'#ffdf96':'#d0efde';
     const name=escape(m.name);
-    const label=foreman?'COORDINATOR':escape(m.name.length>13?m.name.slice(0,12)+'…':m.name);
-    const width=foreman?86:66;
+    const label=coordinator?'COORDINATOR':escape(m.name.length>13?m.name.slice(0,12)+'…':m.name);
+    const width=coordinator?86:66;
     const {sent,received}=counts.get(m.name);
     const tag=tx?'OUT':rx?'IN':'';
     contacts+=`<g class="scope-contact" data-overview-member="${name}" transform="translate(${x} ${y})">

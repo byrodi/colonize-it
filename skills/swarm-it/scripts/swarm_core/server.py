@@ -195,7 +195,7 @@ class SwarmRequestHandler(BaseHTTPRequestHandler):
             "posts": eng.read_comms(
                 since=0,
                 sector="*",
-                viewer="foreman",
+                viewer="coordinator",
                 advance_cursor=False,
             )["posts"],
             "models": eng.swarm("models", all=True)["models"],

@@ -2,9 +2,9 @@
 // Zero external dependencies; designed for crispEdges rendering on dark Swarm It surfaces.
 
 export const PALETTES = {
-  foreman: {
+  coordinator: {
     name: 'Coordinator',
-    role: 'foreman',
+    role: 'coordinator',
     accent: '#f7ce5b',
     badgeBg: 'rgba(247, 206, 91, 0.14)',
     tileBg: '#1c1816',
@@ -144,9 +144,9 @@ export const PALETTES = {
     legF: '#4c0519',
     legB: '#9f1239',
   },
-  inspector: {
-    name: 'Inspector',
-    role: 'inspector',
+  reviewer: {
+    name: 'Reviewer',
+    role: 'reviewer',
     accent: '#38bdf8',
     badgeBg: 'rgba(56, 189, 248, 0.14)',
     tileBg: '#121c26',
@@ -222,10 +222,10 @@ function hashMemberName(name) {
 export function getPalette(memberId, role = '') {
   const key = String(memberId || '').toLowerCase();
   const r = String(role || '').toLowerCase();
-  if (key === 'foreman' || r === 'foreman') return PALETTES.foreman;
-  if (r === 'inspector' || key.startsWith('inspector')) return PALETTES.inspector;
-  if (r === 'monitor' || key.startsWith('monitor')) return PALETTES.monitor;
-  if (r === 'chronicle' || key.startsWith('chronicle')) return PALETTES.integrations;
+  if (key === 'coordinator' || r === 'coordinator') return PALETTES.coordinator;
+  if (r === 'reviewer' || (!r && /^reviewer(?:[-_]|$)/.test(key))) return PALETTES.reviewer;
+  if (r === 'monitor' || (!r && /^monitor(?:[-_]|$)/.test(key))) return PALETTES.monitor;
+  if (r === 'reporter' || (!r && /^reporter(?:[-_]|$)/.test(key))) return PALETTES.integrations;
   if (PALETTES[key]) return PALETTES[key];
   if (key.includes('math') || key.includes('core') || key.includes('engine') || key.includes('api') || key.includes('backend')) {
     return PALETTES.engine;
@@ -279,12 +279,12 @@ const tools = {
     <path fill="#243042" d="M-5 -10H5V-5H-5Z"/><path fill="#70879e" d="M-4 -9H4V-6H-4Z"/>
     <path fill="#c6dce5" d="M-4 -9H4V-8H-4Z"/><path fill="#ffc25b" d="M-1 -10H1V-5H-1Z"/>`,
 };
-tools.foreman = tools.medium;
+tools.coordinator = tools.medium;
 
 let memberProfiles = new Map();
 function getWorkerSkin(memberId, role, tier) {
   const profile = memberProfiles.get(String(memberId).toLowerCase());
-  if (memberId === 'foreman' || (role || profile?.role) === 'foreman') return 'foreman';
+  if (memberId === 'coordinator' || (role || profile?.role) === 'coordinator') return 'coordinator';
   const level = tier || profile?.tier;
   return ['low','medium','high'].includes(level) ? level : 'medium';
 }
@@ -300,7 +300,7 @@ function renderWorkerTool(skin) {
 /** Renders the construction crew at rest, walking, communicating or working. */
 export function renderSideAntSVG(memberId, opts = {}) {
   const {
-    state = memberProfiles.get(String(memberId).toLowerCase())?.state || 'standby',
+    state = memberProfiles.get(String(memberId).toLowerCase())?.state || 'waiting',
     facing = 'left',
     foodType = null,
     antennaSignal = null,
@@ -309,7 +309,7 @@ export function renderSideAntSVG(memberId, opts = {}) {
     role = '',
     tier,
   } = opts;
-  const visualState = ['working', 'walking', 'handoff', 'retired'].includes(state) ? state : 'standby';
+  const visualState = ['working', 'walking', 'handoff', 'stopped', 'removed'].includes(state) ? state : 'waiting';
   const skin = getWorkerSkin(memberId, role, tier);
   const profileRole = role || memberProfiles.get(String(memberId || '').toLowerCase())?.role || '';
   const p = getPalette(memberId, profileRole);
@@ -320,8 +320,8 @@ export function renderSideAntSVG(memberId, opts = {}) {
     <path class="wave wave-1" d="M0 -1Q-2 1 0 3"/><path class="wave wave-2" d="M-2 -2Q-5 1 -2 4"/>
     <path fill="#ffffff" stroke="none" d="M2 0H3V1H2Z"/>
   </g>` : '';
-  const sleeping = visualState === 'standby' && !antennaSignal;
-  const eyelid = {low:'#34d399', medium:'#60a5fa', high:'#fb923c', foreman:'#e47c54'};
+  const sleeping = visualState === 'waiting' && !antennaSignal;
+  const eyelid = {low:'#34d399', medium:'#60a5fa', high:'#fb923c', coordinator:'#e47c54'};
   const closedEye = sleeping ? `<path fill="${eyelid[skin]}" d="M4 9h2v1H4Z"/><path fill="#101620" d="M3 10h3v1H3Z"/>` : '';
   // Keep the letters upright when facing right and clear of the low tier's wings.
   const sleepX = skin === 'low' ? -13 : 16;
@@ -350,7 +350,7 @@ export function renderSideAntSVG(memberId, opts = {}) {
  */
 export function renderAvatarTile(memberId, opts = {}) {
   const {
-    state = 'standby',
+    state = 'waiting',
     size = 44,
     selected = false,
     showStatusDot = true,
@@ -379,9 +379,9 @@ export function renderAvatarTile(memberId, opts = {}) {
   const h = Math.round(size * 0.72);
   const dotHtml =
     showStatusDot && state === 'working'
-      ? '<span class="tile-status-dot is-working" title="In Progress"></span>'
-      : showStatusDot && state === 'retired'
-        ? '<span class="tile-status-dot is-retired" title="Retired"></span>'
+      ? '<span class="tile-status-dot is-working" title="Working"></span>'
+      : showStatusDot && state === 'removed'
+        ? '<span class="tile-status-dot is-removed" title="Removed"></span>'
         : '';
 
   const selCls = selected ? ' is-selected' : '';

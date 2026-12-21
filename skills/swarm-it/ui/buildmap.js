@@ -230,9 +230,9 @@ export function buildMap(sectors, members, posts, escape, activeSignals = {}, se
   const w = Math.max(1040,...grid.map(site=>site.x+260));
   const h = Math.max(2,...grid.map(site=>site.row+1))*rowHeight;
   const mid = h/2;
-  const workers = new Map(members.filter(m=>m.role!=='foreman' && m.state!=='retired').map(m=>[m.name,m]));
+  const workers = new Map(members.filter(m=>m.role!=='coordinator' && m.state!=='removed').map(m=>[m.name,m]));
   // Center the visible coordinator and hammer, excluding the empty swing space.
-  const positions = new Map([['foreman',[113,mid+6]]]);
+  const positions = new Map([['coordinator',[113,mid+6]]]);
   let sites='', markers='', clearings='';
   grid.forEach((site,i)=>{
     const {x,y,s} = site;
@@ -283,7 +283,7 @@ export function buildMap(sectors, members, posts, escape, activeSignals = {}, se
     <g transform="translate(113 ${mid})" color="${colors[goalStatus]}" data-filter-team="all">
       <ellipse rx="142" ry="132" fill="url(#clearing)"/>
       <g transform="translate(0 -73) scale(1.5)">${anthill(goalStatus)}</g>
-      <g transform="translate(-75.5 -23)">${renderSideAntSVG('foreman',{width:128,height:61,facing:'left',antennaSignal:activeSignals.foreman,role:'foreman'})}</g>
+      <g transform="translate(-75.5 -23)">${renderSideAntSVG('coordinator',{width:128,height:61,facing:'left',antennaSignal:activeSignals.coordinator,role:'coordinator'})}</g>
       ${caption('Goal',goalStatus.toUpperCase()+' · '+completed+'/'+total,colors[goalStatus],escape)}
     </g>
     ${sites}${fog(w,h,mid,clearings)}${markers}${radio(posts.at(-1),positions,activeSignals)}</svg></div>

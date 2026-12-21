@@ -84,25 +84,25 @@ class TestCodexCLIEndToEnd(unittest.TestCase):
             time.sleep(0.1)
             _rmtree_force(self.tmp_root)
 
-    def test_02_real_codex_workers_in_worktrees_and_codex_inspector(self) -> None:
+    def test_02_real_codex_workers_in_worktrees_and_codex_reviewer(self) -> None:
         from swarm_core.engine import SwarmEngine
 
         self.engine = SwarmEngine(str(self.workspace), port=8765, auto_dispatch=True)
         eng = self.engine
 
-        eng.swarm("title", caller="foreman", title="Codex Live Worktree Swarm E2E")
+        eng.swarm("title", caller="coordinator", title="Codex Live Worktree Swarm E2E")
         eng.swarm("sector", op="create", sector="implementation", topic="Parallel worktree implementation")
         eng.swarm("sector", op="create", sector="verification", topic="Diff and unit verification")
         eng.swarm(
             "plan",
             goal={
                 "title": "Parallel Python Utilities via Real Codex Worktrees",
-                "line": "Two Codex workers edit isolated git worktrees in parallel; Codex inspector checks diffs and tests.",
+                "line": "Two Codex workers edit isolated git worktrees in parallel; Codex reviewer checks diffs and tests.",
             },
             tasks={
                 "math-worker": "Implement fib(n) and clamp(val, lo, hi) in math_ops.py",
                 "text-worker": "Implement slugify(text) in text_ops.py",
-                "inspector": "Inspect both git worktrees, execute tests, report @foreman [done]",
+                "reviewer": "Inspect both git worktrees, execute tests, report @coordinator [done]",
             },
             sectors=[
                 {
@@ -115,32 +115,32 @@ class TestCodexCLIEndToEnd(unittest.TestCase):
                     "id": "verify",
                     "title": "Independent Verification",
                     "goal": "Verify worktree diffs and runtime behavior",
-                    "tasks": ["inspector"],
+                    "tasks": ["reviewer"],
                 },
             ],
         )
 
-        # Register Codex @inspector standby on the comms for @inspector mentions
-        inspector_brief = (
-            f"You are @inspector for workspace `{self.workspace}`. "
-            f"Read the comms first. Wait until BOTH `@math-worker` and `@text-worker` have posted `[done]`. "
-            f"If only one of them has posted `[done]` so far, post a brief status note WITHOUT `@foreman` and WITHOUT `[done]` "
-            f"saying which worker is still pending, then finish your turn so the next `@inspector` mention wakes you. "
-            f"Once BOTH `@math-worker` and `@text-worker` have posted `[done]`, inspect both worktrees at "
+        # Register Codex @reviewer waiting on the comms for @reviewer mentions
+        reviewer_brief = (
+            f"You are @reviewer for workspace `{self.workspace}`. "
+            f"Read the comms first. Wait until BOTH `@math-worker` and `@text-worker` have posted `[ready]`. "
+            f"If only one of them has posted `[ready]` so far, post a brief status note WITHOUT `@coordinator` and WITHOUT `[done]` "
+            f"saying which worker is still pending, then finish your turn so the next `@reviewer` mention wakes you. "
+            f"Once BOTH `@math-worker` and `@text-worker` have posted `[ready]`, inspect both worktrees at "
             f"`{self.workspace / '.swarm-it' / 'worktrees' / 'math-worker' / 'math_ops.py'}` and "
             f"`{self.workspace / '.swarm-it' / 'worktrees' / 'text-worker' / 'text_ops.py'}`, "
             f"run `{sys.executable}` to verify `fib(10) == 55`, `clamp(15, 0, 10) == 10`, and "
             f"`slugify('Hello, Swarm World!') == 'hello-swarm-world'`, check `git status`/`git log -n 1` in both worktrees, "
-            f"and post `@foreman [done] Verified math-worker and text-worker worktrees and unit tests` to the comms."
+            f"and post `@coordinator [done] Verified math-worker and text-worker worktrees and unit tests` to the comms."
         )
         eng.swarm(
             "add",
-            name="inspector",
-            role="inspector",
+            name="reviewer",
+            role="reviewer",
             backend="codex",
             workspace="inherit",
             sectors=["verification", "implementation"],
-            brief=inspector_brief,
+            brief=reviewer_brief,
             auto_start=False,
         )
 
@@ -151,14 +151,14 @@ class TestCodexCLIEndToEnd(unittest.TestCase):
             "and `clamp(val: int, lo: int, hi: int) -> int` (clamping val to [lo, hi]). "
             f"Verify with `{sys.executable} -c \"import math_ops; assert math_ops.fib(10) == 55 and math_ops.clamp(15, 0, 10) == 10\"`, "
             "leave the changes unstaged for the test runner to commit, "
-            "then post `@inspector [done] math_ops.py implemented and tested` on the swarm comms."
+            "then post `@reviewer [ready] math_ops.py implemented and tested` on the swarm comms."
         )
         text_brief = (
             "You own ONLY `text_ops.py` in your assigned git worktree. Do NOT touch any other file. "
             "Implement `slugify(text: str) -> str` (lowercase ASCII/alphanumeric words separated by single hyphens, stripping punctuation and leading/trailing hyphens). "
             f"Verify with `{sys.executable} -c \"import text_ops; assert text_ops.slugify('Hello, Swarm World!') == 'hello-swarm-world'\"`, "
             "leave the changes unstaged for the test runner to commit, "
-            "then post `@inspector [done] text_ops.py implemented and tested` on the swarm comms."
+            "then post `@reviewer [ready] text_ops.py implemented and tested` on the swarm comms."
         )
 
         eng.swarm(
@@ -180,62 +180,62 @@ class TestCodexCLIEndToEnd(unittest.TestCase):
             auto_start=True,
         )
 
-        # Wait up to 240s for both Codex workers and Codex inspector to complete and post @foreman [done]
+        # Wait up to 240s for both Codex workers and Codex reviewer to complete and post @coordinator [done]
         deadline = time.time() + 240.0
-        inspector_done_post = None
-        nudged_inspector = False
+        reviewer_done_post = None
+        nudged_reviewer = False
         while time.time() < deadline:
-            comms = eng.read_comms(since=0, sector="*", viewer="foreman", advance_cursor=False)
+            comms = eng.read_comms(since=0, sector="*", viewer="coordinator", advance_cursor=False)
             posts = comms.get("posts", comms.get("messages", []))
             status = eng.swarm("status")
             members = {m["name"]: m for m in status["members"]}
 
             for p in posts:
-                if p.get("sender") == "inspector" and p.get("is_done") and "foreman" in p["mentions"]:
-                    inspector_done_post = p
+                if p.get("sender") == "reviewer" and p.get("is_done") and "coordinator" in p["mentions"]:
+                    reviewer_done_post = p
                     break
-            if inspector_done_post is not None and all(
-                members[n]["state"] == "standby" for n in ("math-worker", "text-worker", "inspector")
+            if reviewer_done_post is not None and all(
+                members[n]["state"] == "waiting" for n in ("math-worker", "text-worker", "reviewer")
             ):
                 break
 
             # Fail fast if a member encountered an unrecoverable error
-            for n in ("math-worker", "text-worker", "inspector"):
+            for n in ("math-worker", "text-worker", "reviewer"):
                 err = members[n].get("error")
-                if err and members[n]["state"] == "standby":
+                if err and members[n]["state"] == "stopped":
                     self.fail(f"Codex member {n} failed with error: {err}")
 
-            # Safety check: if both workers finished and are standby, and inspector is also standby without having posted [done]
-            math_done = any(p.get("sender") == "math-worker" and "[done]" in p.get("text", "") for p in posts)
-            text_done = any(p.get("sender") == "text-worker" and "[done]" in p.get("text", "") for p in posts)
+            # Safety check: if both workers finished and are waiting, and reviewer is also waiting without having posted [done]
+            math_ready = any(p.get("sender") == "math-worker" and "[ready]" in p.get("text", "") for p in posts)
+            text_ready = any(p.get("sender") == "text-worker" and "[ready]" in p.get("text", "") for p in posts)
             if (
-                math_done
-                and text_done
-                and not nudged_inspector
-                and all(members[n]["state"] == "standby" for n in ("math-worker", "text-worker", "inspector"))
-                and inspector_done_post is None
+                math_ready
+                and text_ready
+                and not nudged_reviewer
+                and all(members[n]["state"] == "waiting" for n in ("math-worker", "text-worker", "reviewer"))
+                and reviewer_done_post is None
             ):
-                nudged_inspector = True
+                nudged_reviewer = True
                 eng.post_message(
-                    "@inspector Both implementation reports are ready; please complete verification and report @foreman [done].",
-                    sender="foreman",
+                    "@reviewer Both implementation reports are ready; please complete verification and report @coordinator [done].",
+                    sender="coordinator",
                     sector="verification",
                 )
 
             time.sleep(1.5)
 
-        comms_final = eng.read_comms(since=0, sector="*", viewer="foreman", advance_cursor=False)
+        comms_final = eng.read_comms(since=0, sector="*", viewer="coordinator", advance_cursor=False)
         posts_final = comms_final.get("posts", comms_final.get("messages", []))
         status_final = eng.swarm("status")
         members_final = {m["name"]: m for m in status_final["members"]}
 
         self.assertIsNotNone(
-            inspector_done_post,
-            f"Timed out waiting for Codex @inspector [done]. Posts: {posts_final}\nMembers: {members_final}",
+            reviewer_done_post,
+            f"Timed out waiting for a [done] report from @reviewer. Posts: {posts_final}\nMembers: {members_final}",
         )
 
         # 1. Confirm real Codex session IDs on all 3 Codex agents
-        for name in ("math-worker", "text-worker", "inspector"):
+        for name in ("math-worker", "text-worker", "reviewer"):
             sid = members_final[name].get("session_id")
             self.assertTrue(sid and len(str(sid)) >= 8, f"Expected real Codex session_id for {name}, got {sid!r}")
 
@@ -281,19 +281,16 @@ class TestCodexCLIEndToEnd(unittest.TestCase):
             )
             self.assertGreaterEqual(len(diff_res.stdout.strip().splitlines()), 2, f"Expected new commit in {wt}")
 
-        # 3. Confirm comms #seq posts from math-worker, text-worker, and inspector
-        senders_with_done = {
-            p.get("sender")
-            for p in posts_final
-            if p.get("is_done") or "[done]" in p.get("text", "")
+        # 3. Confirm comms #seq posts from math-worker, text-worker, and reviewer
+        ready_senders = {
+            p["sender"] for p in posts_final
+            if "reviewer" in p["mentions"] and "[ready]" in p["text"]
         }
-        self.assertTrue(
-            {"math-worker", "text-worker", "inspector"}.issubset(senders_with_done),
-            f"Expected [done] posts from math-worker, text-worker, inspector; got {senders_with_done}",
-        )
+        self.assertTrue({"math-worker", "text-worker"}.issubset(ready_senders))
+        self.assertTrue(reviewer_done_post["is_done"])
 
         # 4. Confirm transcript.jsonl and transcript_full.jsonl populated for all 3 Codex members
-        for name in ("math-worker", "text-worker", "inspector"):
+        for name in ("math-worker", "text-worker", "reviewer"):
             t_compact = eng.get_transcript(name, full=False)
             t_full = eng.get_transcript(name, full=True)
             self.assertGreaterEqual(len(t_compact), 1, f"Empty compact transcript for {name}")
@@ -306,7 +303,7 @@ class TestCodexCLIEndToEnd(unittest.TestCase):
         original_session = members_final["math-worker"]["session_id"]
         request = eng.post_message(
             "@math-worker Follow-up: check fib(12) in Python. Leave files unchanged. "
-            "Post the numerical result to @foreman with [done].", sender="foreman",
+            "Post the numerical result to @coordinator with [done].", sender="coordinator",
         )
         self.assertTrue(eng.dispatcher.wait_for_idle(120))
         turns = eng.get_transcript("math-worker", full=True)
@@ -314,7 +311,7 @@ class TestCodexCLIEndToEnd(unittest.TestCase):
         self.assertTrue(turns[-1]["ok"], turns[-1]["error"])
         self.assertEqual(turns[-1]["session_id"], original_session)
         self.assertTrue(any(p["sender"] == "math-worker" and "144" in p["text"]
-                            and "foreman" in p["mentions"] and p["is_done"]
+                            and "coordinator" in p["mentions"] and p["is_done"]
                             for p in eng.read_comms(since=request["post"]["seq"], sector="*")["posts"]))
 
 

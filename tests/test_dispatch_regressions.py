@@ -26,27 +26,27 @@ class DispatchTests(unittest.TestCase):
         proc = subprocess.run([sys.executable, "-B", str(SCRIPTS / "swarm.py"),
                                "--workspace", str(self.root), *args, "--json"],
                               capture_output=True, encoding="utf-8", timeout=15,
-                              env=dict(os.environ, SWARM_IT_MEMBER="foreman", PYTHONUTF8="1"))
+                              env=dict(os.environ, SWARM_IT_MEMBER="coordinator", PYTHONUTF8="1"))
         self.assertEqual(proc.returncode, expected, proc.stdout + proc.stderr)
         result = json.loads(proc.stdout)
         self.assertEqual(result["ok"], expected == 0)
         return result
 
     def test_wait_drains_external_handoff_without_replaying_other_briefs(self):
-        self.cli("add", "inspector", "--backend", "script", "--no-auto-start",
-                 "--brief", "[script:post <<< @foreman reviewed >>>]")
+        self.cli("add", "reviewer", "--backend", "script", "--no-auto-start",
+                 "--brief", "[script:post <<< @coordinator reviewed >>>]")
         self.cli("add", "author", "--backend", "script", "--wait",
-                 "--brief", "[script:post <<< @inspector report >>>]")
+                 "--brief", "[script:post <<< @reviewer report >>>]")
         with SwarmEngine(self.root, auto_dispatch=False) as eng:
             posts = eng.store.read_all_posts()
             self.assertEqual([(p["sender"], p["text"]) for p in posts[2:]],
-                             [("author", "@inspector report"), ("inspector", "@foreman reviewed")])
-            self.assertEqual(len(eng.get_transcript("inspector")), 1)
+                             [("author", "@reviewer report"), ("reviewer", "@coordinator reviewed")])
+            self.assertEqual(len(eng.get_transcript("reviewer")), 1)
 
     def test_worker_posts_to_custom_board_only(self):
         with SwarmEngine(self.root, state_dir=self.root/".custom-board") as eng:
             eng.swarm("add", name="ant", backend="script",
-                         brief="[script:post <<< @foreman ready >>>]")
+                         brief="[script:post <<< @coordinator ready >>>]")
             self.assertTrue(eng.dispatcher.wait_for_idle(5))
             self.assertEqual(eng.store.read_all_posts()[-1]["sender"], "ant")
             self.assertFalse((self.root/".swarm-it").exists())
@@ -61,6 +61,27 @@ class DispatchTests(unittest.TestCase):
         timeout = self.cli("add", "fly", "--backend", "script", "--wait", "--timeout", "0.01",
                            "--brief", "[script:sleep=0.2]", expected=1)
         self.assertIn("timed out", timeout["error"])
+
+    def test_stopped_member_resumes_on_new_assignment(self):
+        calls = []
+
+        def handler(req):
+            calls.append(req["prompt"])
+            return dict(ok=len(calls) > 1, session_id=None)
+
+        with SwarmEngine(self.root) as eng:
+            eng.register_callable("ant", handler)
+            eng.swarm("add", name="ant", backend="callable", brief="Start")
+            self.assertTrue(eng.dispatcher.wait_for_idle(5))
+            self.assertEqual(eng.swarm("status")["members"][-1]["state"], "stopped")
+            eng.post_message("Unrelated")
+            self.assertEqual(len(calls), 1)
+            eng.post_message("@ant Try again")
+            self.assertTrue(eng.dispatcher.wait_for_idle(5))
+            member = eng.swarm("status")["members"][-1]
+            self.assertEqual(member["state"], "waiting")
+            self.assertFalse(member["error"])
+            self.assertEqual(len(calls), 2)
 
     def test_switch_without_session_retries_original_input_once(self):
         prompts = []
@@ -88,7 +109,7 @@ class DispatchTests(unittest.TestCase):
             gate.set()
             self.assertTrue(eng.dispatcher.wait_for_idle(5))
             self.assertEqual(len(eng.get_transcript("bee")), 1)
-            self.assertTrue(all(m["state"] == "standby" for m in eng.swarm("status")["members"]))
+            self.assertTrue(all(m["state"] == "waiting" for m in eng.swarm("status")["members"]))
 
     def test_codex_feature_warning_does_not_fail_successful_turn(self):
         warning = "Under-development features enabled: prefer_mxc. Under-development features are incomplete."
@@ -178,7 +199,7 @@ class DispatchTests(unittest.TestCase):
     def test_failed_script_post_is_visible(self):
         with SwarmEngine(self.root, auto_dispatch=False) as eng:
             eng.swarm("add", name="ant", backend="script",
-                         brief="[script:post sector=unknown <<< @foreman ready >>>]")
+                         brief="[script:post sector=unknown <<< @coordinator ready >>>]")
             result = eng.run_wave("ant")
             self.assertFalse(result["ok"])
             self.assertIn("unknown", result["errors"]["ant"])

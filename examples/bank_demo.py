@@ -86,21 +86,21 @@ def seed(engine, *, full=False):
     for key, _, _, team in threads:
         for name, brief, _ in team:
             engine.swarm("add", name=name, brief=brief, sectors=[key], backend="script",
-                         role="inspector" if name.endswith("-qa") else "worker", auto_start=False)
+                         role="reviewer" if name.endswith("-qa") else "worker", auto_start=False)
     for key, _, _, team in threads:
         for i, (name, _, update) in enumerate(team):
             if update:
-                target = team[i+1][0] if update.startswith("[done]") and i+1 < len(team) else "foreman"
+                target = team[i+1][0] if update.startswith("[done]") and i+1 < len(team) else "coordinator"
                 engine.post_message(f"@{target} {update}", sender=name, sector=key)
-    engine.post_message("@posting [done] Ledger entries for transfer T-042 are ready for review.", sender="journal", sector="ledger")
+    engine.post_message("@posting [done] Recorded both ledger entries for transfer T-042.", sender="journal", sector="ledger")
     if full:
         engine.post_message("@delivery Transfer T-042 is in the queue. Please check delivery.", sender="posting", sector="transfers")
-        engine.post_message("@posting [ready] Received exactly one notification for T-042.", sender="delivery", sector="notifications")
+        engine.post_message("@notify-qa [ready] Received exactly one notification for T-042.", sender="delivery", sector="notifications")
     state = engine.store.load_swarm()
     for i, member in enumerate(state["members"]):
         if member["name"] in ACTIVE:
             member["state"] = "working"
-        if member["role"] != "foreman":
+        if member["role"] != "coordinator":
             member["tier"] = ("high", "medium", "low")[i % 3]
     engine.store.save_swarm(state)
 

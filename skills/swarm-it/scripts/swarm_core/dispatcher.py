@@ -182,7 +182,7 @@ class SwarmDispatcher:
         resume_note: str | None = None,
     ) -> Future[dict[str, Any]] | None:
         """Atomically inspect member state and dispatch a background turn if work is pending."""
-        if member_name == "foreman":
+        if member_name == "coordinator":
             return None
 
         with self._lock:
@@ -201,14 +201,14 @@ class SwarmDispatcher:
             return fut
 
     def scan_and_dispatch_all(self, *, include_deferred_initial: bool = False) -> list[Future[dict[str, Any]]]:
-        """Check all standby workers and dispatch any that have unread qualifying wakeups."""
+        """Check all waiting workers and dispatch any that have unread qualifying wakeups."""
         state = self.engine.store.load_swarm()
         dispatched: list[Future[dict[str, Any]]] = []
         for member in state.get("members", []):
             m_name = member.get("name")
-            if not m_name or m_name == "foreman":
+            if not m_name or m_name == "coordinator":
                 continue
-            if member.get("state") != "standby":
+            if member.get("state") not in ("waiting", "stopped"):
                 continue
             fut = self.maybe_schedule_member(m_name, force_initial=include_deferred_initial)
             if fut is not None:
@@ -246,7 +246,7 @@ class SwarmDispatcher:
             state = store.load_swarm()
             members_list: list[dict[str, Any]] = state.get("members", [])
             member = next((m for m in members_list if m.get("name") == member_name), None)
-            if member is None or member.get("state") != "standby":
+            if member is None or member.get("state") not in ("waiting", "stopped"):
                 return None
 
             meta_map: dict[str, dict[str, Any]] = state.setdefault("member_meta", {})
@@ -285,12 +285,11 @@ class SwarmDispatcher:
             needs_initial = not bool(meta.get("initial_turn_started", True))
             is_deferred = bool(meta.get("deferred_start", False))
 
-            if meta.get("halted_on_error", False) and not resume_note:
-                halted_seq = int(meta.get("halted_at_seq", head_seq))
-                newer_qualifying = [p for p in qualifying_posts if int(p.get("seq", 0)) > halted_seq]
+            if member["state"] == "stopped" and not resume_note:
+                stopped_seq = int(meta.get("stopped_at_seq", head_seq))
+                newer_qualifying = [p for p in qualifying_posts if int(p.get("seq", 0)) > stopped_seq]
                 if not newer_qualifying and not undelivered_dms and not force_initial:
                     return None
-                meta["halted_on_error"] = False
 
             should_run = False
             include_initial_brief = False
@@ -329,6 +328,8 @@ class SwarmDispatcher:
             meta["last_dispatched_seq"] = max_consumed_seq
 
             member["state"] = "working"
+            member["error"] = None
+            meta.pop("stopped_at_seq", None)
             member["cursor"] = max(int(member.get("cursor", 0)), max_consumed_seq)
             member["updated_at"] = now_iso()
 
@@ -416,7 +417,7 @@ class SwarmDispatcher:
         if include_initial_brief:
             b_seq = meta.get("brief_seq", 1)
             b_chan = meta.get("brief_sector", "main")
-            b_sender = member.get("added_by", "foreman")
+            b_sender = member.get("added_by", "coordinator")
             b_text = meta.get("initial_brief", "")
             triggers.append(f"brief #{b_seq}")
             sections.append(f"[Initial Assignment — Board #{b_seq} in #{b_chan} from @{b_sender}]\n{b_text}")
@@ -577,21 +578,20 @@ class SwarmDispatcher:
             cur_member = next((m for m in state.get("members", []) if m.get("name") == name), None)
             meta_map = state.setdefault("member_meta", {})
             meta = meta_map.setdefault(name, {})
-            if cur_member is not None and cur_member.get("state") != "retired":
+            if cur_member is not None and cur_member.get("state") != "removed":
                 cur_member["session_id"] = new_session_id
                 cur_member["updated_at"] = finished_iso
-                cur_member["state"] = "standby"
                 if not ok or quota_exhausted:
                     if quota_exhausted:
                         blocked = state.setdefault("exhausted", {}).setdefault(cur_member["backend"], [])
                         if cur_member["model"] not in blocked:
                             blocked.append(cur_member["model"])
                     cur_member["error"] = str(error_msg)
-                    meta["halted_on_error"] = True
-                    meta["halted_at_seq"] = store.head_seq()
+                    cur_member["state"] = "stopped"
+                    meta["stopped_at_seq"] = store.head_seq()
                 else:
+                    cur_member["state"] = "waiting"
                     cur_member["error"] = None
-                    meta["halted_on_error"] = False
                     should_check_followup = True
                 store.save_swarm(state)
 

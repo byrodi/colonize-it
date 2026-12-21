@@ -1,4 +1,4 @@
-"""Deterministic programmable/rule-driven worker, inspector, and stall-monitor adapter."""
+"""Deterministic programmable/rule-driven worker, reviewer, and stall-monitor adapter."""
 
 from __future__ import annotations
 
@@ -99,7 +99,7 @@ class ScriptAdapter(BaseAdapter):
       - `[script:quota]` / `SIMULATE_QUOTA_EXHAUSTED`
       - `[script:error=reason]` / `SIMULATE_TURN_ERROR`
       - `[script:write rel/path.txt <<< content >>>]` or `SCRIPT_WRITE: rel/path.txt :: content`
-      - `[script:post sector=main <<< @inspector [done] ready >>>]` or `[script:post @inspector [done] ok]`
+      - `[script:post sector=main <<< @reviewer [ready] tests passed >>>]` or `[script:post @coordinator [done] verified]`
     - Built-in stall diagnosis when `role == "monitor"` is woken with a `[monitor] tick` or `check_stall`.
     """
 
@@ -199,8 +199,8 @@ class ScriptAdapter(BaseAdapter):
             m
             for m in members
             if isinstance(m, dict)
-            and m.get("state") != "retired"
-            and m.get("role") not in ("foreman", "monitor", "chronicle")
+            and m.get("state") != "removed"
+            and m.get("role") not in ("coordinator", "monitor", "reporter")
         ]
         if any(m.get("state") == "working" for m in live_workers):
             return f"[{member_name}] Workers currently active; no stall.", events
@@ -243,13 +243,13 @@ class ScriptAdapter(BaseAdapter):
                     return alert, events
 
         latest_seq = posts[-1].get("seq") if posts else 0
-        standby_names = ", ".join(str(m.get("name")) for m in live_workers) or "none"
+        waiting_names = ", ".join(str(m.get("name")) for m in live_workers) or "none"
         alert = (
-            f"@foreman [blocked] All workers standby ({standby_names}); "
+            f"@coordinator [blocked] No active workers ({waiting_names}); "
             f"latest comms post is #{latest_seq}."
         )
         res = self._post_to_comms(req, sender=member_name, sector="main", text=alert)
-        events.append({"type": "script.monitor_alert", "target": "foreman", "result": res})
+        events.append({"type": "script.monitor_alert", "target": "coordinator", "result": res})
         return alert, events
 
     def run_turn(self, req: dict[str, Any]) -> dict[str, Any]:
@@ -410,7 +410,7 @@ class ScriptAdapter(BaseAdapter):
             return make_turn_result(
                 ok=True,
                 session_id=session_id,
-                output=f"[{member_name}] Stall monitor on standby.",
+                output=f"[{member_name}] Stall monitor waiting.",
                 events=events,
             )
 

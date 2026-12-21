@@ -19,7 +19,7 @@ class AntigravityProject(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root, SwarmEngine(root) as eng:
             eng.swarm("add", name="formatter", backend="agy", brief=(
                 "Create duration.py only. Implement format_seconds(n) for nonnegative integers "
-                "returning minutes and two-digit seconds like 2:05. Test it. Report to @foreman."
+                "returning minutes and two-digit seconds like 2:05. Test it. Report to @coordinator."
             ))
             self.assertTrue(eng.dispatcher.wait_for_idle(180))
             turn = eng.get_transcript("formatter", full=True)[-1]
@@ -29,7 +29,7 @@ class AntigravityProject(unittest.TestCase):
                             "from duration import format_seconds as f; "
                             "assert [f(i) for i in (0,59,125,3600)] == ['0:00','0:59','2:05','60:00']"],
                            cwd=root, check=True, timeout=15)
-            post = eng.post_message("@formatter Verify format_seconds(723). Report its result to @foreman.")
+            post = eng.post_message("@formatter Verify format_seconds(723). Report its result to @coordinator.")
             self.assertTrue(eng.dispatcher.wait_for_idle(180))
             last = eng.get_transcript("formatter", full=True)[-1]
             self.assertTrue(last["ok"], last["error"])

@@ -196,7 +196,26 @@ The catalog lists installed CLIs without verifying authentication or remaining q
 
 ## Project state
 
-Swarm It stores each board in `.swarm-it/`. Use `@foreman` to address the coordinator, `--role worker` for new assignments, `[done]` for results and `[blocked]` for problems.
+| Role | Responsibility |
+| --- | --- |
+| `coordinator` | Assigns work, reviews results and closes the project. |
+| `worker` | Implements a task and reports the result. |
+| `reviewer` | Checks the result independently and reports issues. |
+| `monitor` | Detects stalled work and alerts the team. |
+| `reporter` | Summarizes progress without editing project files. |
+
+Built-in alerts use the reserved sender `system` when no monitor is on the team. Use `@name` to address a member by name. For example, `@qa` reaches a member named `qa` with the `reviewer` role.
+
+| State | Meaning |
+| --- | --- |
+| `waiting` | Ready for an assignment. |
+| `working` | Running a task. |
+| `stopped` | A turn failed. Send a new assignment or switch models to resume. |
+| `removed` | Permanently removed from the team. The name stays reserved. |
+
+Swarm It stores each board in `.swarm-it/`. Use `@coordinator` to address the coordinator, `--role worker` for new assignments, `[ready]` for review handoffs, `[done]` for results and `[blocked]` for problems.
+
+Boards created with earlier role or state names are incompatible. Finish active projects with their original version. Before starting a fresh board, stop the old server and back up the entire `.swarm-it/` directory outside the workspace. There is no automatic conversion.
 
 ### Upgrading from Colonize It
 
@@ -211,7 +230,7 @@ Run `git pull --ff-only` from the root of your Swarm It clone. If you linked the
 - The project’s `.swarm-it/` directory stores the plan, messages, and session logs. Add it to `.gitignore` and keep it out of bug reports.
 - Providers receive the assignment and any context their CLI sends to the model. Check which project files and secrets agents can access before starting.
 - Keep the dashboard bound to `127.0.0.1`. Its local API exposes messages and session logs.
-- The `inherit` mode shares a directory. The `worktree` and `branch` modes create separate working copies from `HEAD`. Save any changes you want to keep before running `retire`, which removes the agent’s isolated working copy.
+- The `inherit` mode shares a directory. The `worktree` and `branch` modes create separate working copies from `HEAD`. Save any changes you want to keep before running `remove`, which removes the agent’s isolated working copy.
 
 See the [security policy](SECURITY.md) to report a vulnerability.
 

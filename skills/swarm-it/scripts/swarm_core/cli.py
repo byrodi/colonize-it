@@ -13,7 +13,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from swarm_core.engine import SwarmEngine
-from swarm_core.models import WORKSPACE_MODES, SwarmError
+from swarm_core.models import WORKER_ROLES, WORKSPACE_MODES, SwarmError
 from swarm_core.server import run_server
 
 
@@ -22,7 +22,7 @@ def _default_workspace() -> str:
 
 
 def _default_member() -> str:
-    return os.environ.get("SWARM_IT_MEMBER") or "foreman"
+    return os.environ.get("SWARM_IT_MEMBER") or "coordinator"
 
 
 def _emit(payload: Any, as_json: bool, formatter: Any = None) -> None:
@@ -114,7 +114,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("status", parents=[sub_common], help="Show swarm roster, sectors, and board head.")
 
     # title
-    p_title = sub.add_parser("title", parents=[sub_common], help="Set swarm title (foreman-only).")
+    p_title = sub.add_parser("title", parents=[sub_common], help="Set swarm title (coordinator-only).")
     p_title.add_argument("title_pos", nargs="?", help="New swarm title.")
     p_title.add_argument("--title", dest="title_opt", help="New swarm title.")
     p_title.add_argument("--caller", default=_default_member(), help="Caller identity.")
@@ -130,7 +130,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_add.add_argument("--name", dest="name_opt", help="Worker roster name.")
     p_add.add_argument("brief_pos", nargs="?", help="Worker public brief.")
     p_add.add_argument("--brief", "-b", dest="brief_opt", help="Worker public brief.")
-    p_add.add_argument("--role", help="Role override (worker, inspector, monitor, chronicle).")
+    p_add.add_argument("--role", help=f"Role override ({', '.join(WORKER_ROLES)}).")
     p_add.add_argument("--backend", help="Execution backend (codex, agy, claude, script, mock).")
     p_add.add_argument("--brief-file")
     p_add.add_argument("--brief-stdin", "--stdin", action="store_true")
@@ -144,7 +144,7 @@ def build_parser() -> argparse.ArgumentParser:
         choices=WORKSPACE_MODES,
         help="Workspace isolation mode.",
     )
-    p_add.add_argument("--fork", help="Fork conversation history from an existing member or 'foreman'.")
+    p_add.add_argument("--fork", help="Fork conversation history from an existing member or 'coordinator'.")
     p_add.add_argument("--n", type=int, help="Spawn homogeneous copies <name>-1..<name>-<n>.")
     p_add.add_argument("--task", "--tasks", dest="tasks", action="append", help="Per-worker task slice (repeatable).")
     p_add.add_argument("--sector", "--sectors", dest="sectors", action="append", help="Sector subscription(s).")
@@ -154,7 +154,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_add.add_argument("--timeout", type=float, default=300.0, help="Wait timeout in seconds when --wait is used.")
 
     # model
-    p_model = sub.add_parser("model", parents=[sub_common], help="Switch model of a standby/halted member or self.")
+    p_model = sub.add_parser("model", parents=[sub_common], help="Switch model of a waiting/stopped member or self.")
     p_model.add_argument("name_pos", nargs="?", help="Target member name (defaults to caller).")
     p_model.add_argument("--name", dest="name_opt", help="Target member name.")
     p_model.add_argument("--tier", choices=("low","medium","high"))
@@ -162,11 +162,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_model.add_argument("--backend", help="Optional backend switch.")
     p_model.add_argument("--caller", default=_default_member(), help="Caller performing the switch.")
 
-    # retire
-    p_retire = sub.add_parser("retire", parents=[sub_common], help="Permanently retire a worker or numbered group.")
-    p_retire.add_argument("name_pos", nargs="?", help="Worker name or group prefix.")
-    p_retire.add_argument("--name", dest="name_opt", help="Worker name or group prefix.")
-    p_retire.add_argument("--caller", default=_default_member(), help="Caller retiring the member.")
+    # remove
+    p_remove = sub.add_parser("remove", parents=[sub_common], help="Permanently remove a worker or numbered group.")
+    p_remove.add_argument("name_pos", nargs="?", help="Worker name or group prefix.")
+    p_remove.add_argument("--name", dest="name_opt", help="Worker name or group prefix.")
+    p_remove.add_argument("--caller", default=_default_member(), help="Caller removing the member.")
 
     # sector
     p_chan = sub.add_parser("sector", parents=[sub_common], help="Manage board sectors.")
@@ -223,7 +223,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_false",
         help="Wake on any post in subscribed sectors + main.",
     )
-    p_wait.add_argument("--viewer", "-v", default=_default_member(), help="Standby member name.")
+    p_wait.add_argument("--viewer", "-v", default=_default_member(), help="Waiting member name.")
     p_wait.add_argument("--timeout", type=float, default=30.0, help="Timeout in seconds.")
 
     # transcript
@@ -318,7 +318,7 @@ def main(argv: list[str] | None = None) -> int:
                             codex_full_access_for=trusted) as engine:
             if cmd == "init":
                 if args.title:
-                    engine.swarm("title", caller="foreman", title=args.title)
+                    engine.swarm("title", caller="coordinator", title=args.title)
                 status = engine.swarm("status")
                 _emit({"ok": True, "status": status}, as_json, lambda d: _format_status(d["status"]))
                 return 0
@@ -398,10 +398,10 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 return 0
 
-            if cmd == "retire":
+            if cmd == "remove":
                 name = args.name_opt or args.name_pos or ""
-                res = engine.swarm("retire", caller=args.caller, name=name)
-                _emit(res, as_json, lambda d: print("Retired: " + ", ".join(f"@{n}" for n in d["retired"])))
+                res = engine.swarm("remove", caller=args.caller, name=name)
+                _emit(res, as_json, lambda d: print("Removed: " + ", ".join(f"@{n}" for n in d["removed"])))
                 return 0
 
             if cmd == "sector":

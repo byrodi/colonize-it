@@ -164,20 +164,20 @@ svg.px {
 @media (prefers-reduced-motion: reduce) {
   .ant-sprite * { animation: none !important; }
 }
-.ant-state-standby .zzz-1 {
+.ant-state-waiting .zzz-1 {
   animation: zzzFloat1 2.4s steps(4, end) infinite;
 }
-.ant-state-standby .zzz-2 {
+.ant-state-waiting .zzz-2 {
   animation: zzzFloat2 2.4s steps(4, end) infinite;
 }
 @media (prefers-reduced-motion: reduce) {
-  .ant-state-standby .zzz { opacity: .9; }
+  .ant-state-waiting .zzz { opacity: .9; }
 }
-.ant-state-standby {
+.ant-state-waiting {
   opacity: 0.9;
 }
 
-.ant-state-retired {
+.ant-state-removed {
   filter: grayscale(1) opacity(0.45);
 }
 
@@ -1004,7 +1004,7 @@ svg.px {
   border: 2px solid var(--bg);
 }
 .tile-status-dot.is-working { background: var(--green); }
-.tile-status-dot.is-retired { background: var(--text-muted); }
+.tile-status-dot.is-removed { background: var(--text-muted); }
 
 /* The Team section */
 .coord-card {
@@ -1556,7 +1556,7 @@ svg.px {
   border-color: rgba(255, 255, 255, 0.18);
   color: #a1a1aa;
 }
-.sender-count-pill.is-retired .sender-pill-name {
+.sender-count-pill.is-removed .sender-pill-name {
   text-decoration: line-through;
 }
 .sender-pill-count {
@@ -1807,9 +1807,9 @@ svg.px {
   background: var(--surface-2);
   color: var(--text-dim);
 }
-.role-chip.inspector { color: #7dd3fc; border-color: rgba(56, 189, 248, 0.35); background: rgba(56, 189, 248, 0.1); }
+.role-chip.reviewer { color: #7dd3fc; border-color: rgba(56, 189, 248, 0.35); background: rgba(56, 189, 248, 0.1); }
 .role-chip.monitor { color: #fde047; border-color: rgba(248, 212, 107, 0.35); background: rgba(248, 212, 107, 0.1); }
-.role-chip.foreman { color: #f7ce5b; border-color: rgba(247, 206, 91, 0.35); background: rgba(247, 206, 91, 0.1); }
+.role-chip.coordinator { color: #f7ce5b; border-color: rgba(247, 206, 91, 0.35); background: rgba(247, 206, 91, 0.1); }
 .ws-chip.worktree { color: #93c5fd; border-color: rgba(59, 130, 246, 0.35); background: rgba(59, 130, 246, 0.1); }
 .ws-chip.branch { color: #d8b4fe; border-color: rgba(192, 132, 252, 0.35); background: rgba(192, 132, 252, 0.1); }
 

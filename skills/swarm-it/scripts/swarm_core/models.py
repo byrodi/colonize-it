@@ -6,9 +6,10 @@ from datetime import datetime, timezone
 import re
 from typing import Any
 
-MEMBER_ROLES: tuple[str, ...] = ("foreman", "inspector", "monitor", "chronicle", "worker")
-WORKER_ROLES: tuple[str, ...] = ("inspector", "monitor", "chronicle", "worker")
-MEMBER_STATES: tuple[str, ...] = ("standby", "working", "halted", "retired")
+SPECIALIST_ROLES = ("reviewer", "monitor", "reporter")
+WORKER_ROLES = ("worker", *SPECIALIST_ROLES)
+MEMBER_ROLES = ("coordinator", *WORKER_ROLES)
+MEMBER_STATES: tuple[str, ...] = ("waiting", "working", "stopped", "removed")
 WORKSPACE_MODES: tuple[str, ...] = ("inherit", "worktree", "branch")
 SECTOR_OPS: tuple[str, ...] = ("create", "subscribe", "unsubscribe", "list", "archive")
 
@@ -38,7 +39,7 @@ class SwarmValidationError(SwarmError, ValueError):
 
 
 class SwarmPermissionError(SwarmError, PermissionError):
-    """Caller lacks ownership or foreman privileges for the requested action."""
+    """Caller lacks ownership or coordinator privileges for the requested action."""
 
     status_code: int = 403
 
@@ -87,7 +88,7 @@ def validate_worker_name(name: str) -> str:
     """Validate worker roster name per swarm naming rules."""
     if not isinstance(name, str) or not name:
         raise SwarmValidationError("Worker name must be a non-empty string.")
-    if name in ("all", "foreman") or name.startswith("foreman-") or name.startswith("foreman_"):
+    if name in ("all", "system", "coordinator") or name.startswith("coordinator-") or name.startswith("coordinator_"):
         raise SwarmValidationError(f"Reserved worker name '{name}' is not allowed.")
     if not WORKER_NAME_RE.match(name):
         raise SwarmValidationError(
@@ -112,7 +113,7 @@ def normalize_sector_name(sector: str | None) -> str:
 
 
 def detect_role_from_name(name: str, explicit_role: str | None = None) -> str:
-    """Auto-detect inspector, monitor, or chronicle role from worker name prefix if omitted."""
+    """Auto-detect reviewer, monitor, or reporter role from worker name prefix if omitted."""
     if explicit_role is not None and str(explicit_role).strip() != "":
         role = str(explicit_role).strip().lower()
         if role not in WORKER_ROLES:
@@ -120,7 +121,7 @@ def detect_role_from_name(name: str, explicit_role: str | None = None) -> str:
                 f"Invalid worker role '{explicit_role}'. Allowed roles: {', '.join(WORKER_ROLES)}."
             )
         return role
-    for prefix in ("inspector", "monitor", "chronicle"):
+    for prefix in SPECIALIST_ROLES:
         if name == prefix or name.startswith(f"{prefix}-") or name.startswith(f"{prefix}_"):
             return prefix
     return "worker"
@@ -144,13 +145,13 @@ def make_member_record(
     *,
     name: str,
     role: str,
-    state: str = "standby",
+    state: str = "waiting",
     backend: str = "codex",
     model: str | None = None,
     workspace_mode: str = "inherit",
     workspace_path: str,
     sectors: list[str] | None = None,
-    added_by: str = "foreman",
+    added_by: str = "coordinator",
     cursor: int = 0,
     last_seq: int | None = None,
     last_snippet: str = "",
@@ -231,7 +232,7 @@ def parse_post_metadata(
             continue
         if token in members:
             member = members[token]
-            if member.get("state") != "retired" and token not in expanded_mentions:
+            if member.get("state") != "removed" and token not in expanded_mentions:
                 expanded_mentions.append(token)
             continue
         # Check numbered group prefix <token>-1..<token>-<k>
@@ -239,16 +240,16 @@ def parse_post_metadata(
         group_hits = [
             m_name
             for m_name, m_obj in members.items()
-            if pat.match(m_name) and m_obj.get("state") != "retired"
+            if pat.match(m_name) and m_obj.get("state") != "removed"
         ]
         if group_hits:
             for hit in group_hits:
                 if hit not in expanded_mentions:
                     expanded_mentions.append(hit)
             continue
-        # Check if all members of that numbered group were retired; if none existed at all, keep raw token
-        any_retired_group = any(pat.match(m_name) for m_name in members)
-        if not any_retired_group and token not in expanded_mentions:
+        # Check if all members of that numbered group were removed; if none existed at all, keep raw token
+        any_removed_group = any(pat.match(m_name) for m_name in members)
+        if not any_removed_group and token not in expanded_mentions:
             expanded_mentions.append(token)
 
     is_done = bool(DONE_TAG_RE.search(scannable))

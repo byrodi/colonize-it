@@ -35,24 +35,24 @@ class WorkspaceSafetyTests(unittest.TestCase):
         shutil.copytree(self.engine.state_dir, copy / ".swarm-it", ignore=shutil.ignore_patterns("clones"))
         with SwarmEngine(copy, auto_dispatch=False) as copied:
             with self.assertRaisesRegex(SwarmValidationError, "path mismatch"):
-                copied.swarm("retire", name="author")
-            self.assertEqual(copied.swarm("status")["members"][-1]["state"], "standby")
+                copied.swarm("remove", name="author")
+            self.assertEqual(copied.swarm("status")["members"][-1]["state"], "waiting")
         self.assertEqual(marker.read_text(), "pending")
 
-    def test_worktree_in_use_by_helper_and_repeated_retirement(self):
+    def test_worktree_in_use_by_helper_and_repeated_removal(self):
         path = Path(self.add("worker", workspace="worktree")["workspace_path"])
         self.add("helper", caller="worker")
         with self.assertRaisesRegex(SwarmValidationError, "helper"):
-            self.engine.swarm("retire", name="worker")
+            self.engine.swarm("remove", name="worker")
         self.assertTrue(path.is_dir())
-        self.engine.swarm("retire", name="helper")
-        self.engine.swarm("retire", name="worker")
+        self.engine.swarm("remove", name="helper")
+        self.engine.swarm("remove", name="worker")
         self.assertFalse(path.exists())
         path.mkdir(parents=True)
-        self.engine.swarm("retire", name="worker")
+        self.engine.swarm("remove", name="worker")
         self.assertTrue(path.is_dir())
 
-    def test_working_group_member_prevents_partial_retirement(self):
+    def test_working_group_member_prevents_partial_removal(self):
         self.add("team", n=2)
         started = threading.Event()
         release = threading.Event()
@@ -68,9 +68,9 @@ class WorkspaceSafetyTests(unittest.TestCase):
             self.assertTrue(started.wait(3))
             with SwarmEngine(self.engine.workspace_dir, auto_dispatch=False) as other:
                 with self.assertRaisesRegex(SwarmValidationError, "working"):
-                    other.swarm("retire", name="team")
+                    other.swarm("remove", name="team")
                 states = [m["state"] for m in other.swarm("status")["members"][1:]]
-                self.assertEqual(states, ["standby", "working"])
+                self.assertEqual(states, ["waiting", "working"])
         finally:
             release.set()
             future.result(timeout=5)
@@ -79,8 +79,8 @@ class WorkspaceSafetyTests(unittest.TestCase):
         path = Path(self.add("worker", workspace="worktree")["workspace_path"])
         subprocess.run(["git", "worktree", "lock", str(path)], cwd=self.engine.workspace_dir, check=True)
         with self.assertRaisesRegex(SwarmValidationError, "locked worktree"):
-            self.engine.swarm("retire", name="worker")
-        self.assertEqual(self.engine.swarm("status")["members"][-1]["state"], "standby")
+            self.engine.swarm("remove", name="worker")
+        self.assertEqual(self.engine.swarm("status")["members"][-1]["state"], "waiting")
         self.assertTrue(path.is_dir())
 
     def test_replaced_clone_is_not_deleted(self):
@@ -88,7 +88,7 @@ class WorkspaceSafetyTests(unittest.TestCase):
         path.rename(self.base / "moved")
         path.mkdir()
         with self.assertRaisesRegex(SwarmValidationError, "Git metadata"):
-            self.engine.swarm("retire", name="worker")
+            self.engine.swarm("remove", name="worker")
         self.assertTrue(path.is_dir())
 
     def test_redirected_parent_cannot_escape_state_directory(self):

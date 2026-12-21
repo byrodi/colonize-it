@@ -41,16 +41,16 @@ class ProjectCLI(unittest.TestCase):
         log = self.cli("transcript", "ant", "--full", "--limit", "1")["entries"]
         self.assertEqual(len(log), 1)
         self.assertIn("internal", log[0]["prompt"])
-        self.cli("post", "--sender", "ant", "--text", "@foreman [done] ready")
-        self.assertTrue(self.cli("wait", "--viewer", "foreman", "--since", "2", "--timeout", "1")["posts"])
+        self.cli("post", "--sender", "ant", "--text", "@coordinator [done] ready")
+        self.assertTrue(self.cli("wait", "--viewer", "coordinator", "--since", "2", "--timeout", "1")["posts"])
         self.assertNotIn("internal", str(self.cli("read", "--sector", "*", "--no-advance")["posts"]))
-        self.cli("retire", "ant")
+        self.cli("remove", "ant")
         self.cli("post", "[done] complete")
         self.assertTrue(self.cli("status")["done"])
 
     def test_bad_request_and_failed_handoffs(self):
         self.assertFalse(self.cli("plan", "--data", "{", code=1)["ok"])
-        self.assertFalse(self.cli("retire", "foreman", code=1)["ok"])
+        self.assertFalse(self.cli("remove", "coordinator", code=1)["ok"])
         self.cli("add", "ant", "Check", "--backend", "script", "--wait")
         for cmd in (("post", "@ant [script:error=blocked]"),
                     ("direct-message", "ant", "[script:error=blocked]")):

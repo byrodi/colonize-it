@@ -153,12 +153,18 @@ def build_worker_prompt(req: dict[str, Any]) -> str:
     if os.name == "nt":
         cli_prefix = "& " + cli_prefix
     tag = "swarm_wakeup" if is_resume else "swarm_worker_context"
+    post = f"{cli_prefix} post --sender {name} --sector {default_sector} --text"
+    if role == "monitor":
+        report = (f'Only for a real stall, send one targeted alert: {post} "@coordinator [blocked] #seq reason". '
+                  'Otherwise remain silent.')
+    else:
+        report = (f'Report once before ending: {post} "@coordinator [done] summary and checks". '
+                  'Mention the assigned recipient first. Use [ready] for a handoff to a reviewer, '
+                  '[done] for completed work, and [blocked] for blockers. Cite #seq.')
     return (
         f"<{tag}>\nYou are @{name}, {role}, tier {member.get('tier')}. Work only in {workspace_path} ({workspace_mode}).\n"
         f"Use PowerShell on Windows. Read comms: {cli_prefix} read --viewer {name} --no-advance\n"
-        f"Report once before ending: {cli_prefix} post --sender {name} --sector {default_sector} --text \"@foreman [done] summary and checks\"\n"
-        "Mention the assigned recipient first, default @foreman. Use [blocked] for blockers, cite #seq. "
-        "Do not wait after posting.\n"
+        f"{report} Do not wait after posting.\n"
         f"</{tag}>\n\n{raw_prompt}"
     )
 

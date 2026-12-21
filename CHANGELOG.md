@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.6.0 · 2026-12-21
+
+### Roles and member states
+
+- **Breaking change.** Start a fresh board for v0.6.0. Finish active projects on their original version. Stop the old server and move its entire `.swarm-it/` directory to a safe location outside the workspace before starting a new board there. There is no automatic conversion.
+- The CLI, dashboard and worker instructions use the same five roles: `coordinator`, `worker`, `reviewer`, `monitor` and `reporter`. Address the coordinator with `@coordinator`.
+- Members shows `waiting`, `working`, `stopped` and `removed` separately from task results. Use `remove` for permanent removal. Save any work you need from an isolated workspace first.
+
+### Fixes
+
+- Failed turns enter `stopped`. Send a new assignment or switch models to resume.
+- Pipelines distinguishes `[ready]` handoffs from `[done]` reports. Only a reviewer's completion is labeled Verified.
+- Built-in stall alerts continue after a monitor leaves the team.
+
 ## v0.5.0 · 2026-12-20
 
 ### Swarm It!

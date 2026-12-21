@@ -62,14 +62,14 @@ def _clean_sector(sector: dict[str, Any]) -> dict[str, Any]:
     return {
         "name": str(sector.get("name", "")),
         "topic": str(sector.get("topic", "")),
-        "creator": str(sector.get("creator", "foreman")),
+        "creator": str(sector.get("creator", "coordinator")),
         "archived": bool(sector.get("archived", False)),
         "subscribers": list(sector.get("subscribers") or []),
     }
 
 
 class SwarmEngine:
-    """Thread-safe and cross-process local swarm foreman engine."""
+    """Thread-safe and cross-process local swarm coordinator engine."""
 
     def __init__(
         self,
@@ -234,12 +234,12 @@ class SwarmEngine:
             tracked_workers = [
                 m
                 for m in members
-                if m.get("role") not in ("foreman", "monitor", "chronicle")
-                and m.get("state") not in ("retired", "halted")
+                if m.get("role") not in ("coordinator", "monitor", "reporter")
+                and m.get("state") != "removed"
             ]
             if not tracked_workers:
                 return None
-            if any(m.get("state") != "standby" for m in tracked_workers):
+            if any(m.get("state") == "working" for m in tracked_workers):
                 return None
 
             posts = self.store.read_all_posts()
@@ -251,14 +251,14 @@ class SwarmEngine:
                 return None
 
             monitor_member = next(
-                (m for m in members if m.get("role") == "monitor" and m.get("state") != "retired"),
+                (m for m in members if m.get("role") == "monitor" and m.get("state") != "removed"),
                 None,
             )
-            sender = str(monitor_member["name"]) if monitor_member else "monitor"
+            sender = str(monitor_member["name"]) if monitor_member else "system"
 
             recent_seqs = [f"#{p['seq']}" for p in posts[-3:]]
             refs_str = ", ".join(recent_seqs) if recent_seqs else "none"
-            stall_text = f"@foreman [blocked] All workers standby; latest posts {refs_str}"
+            stall_text = f"@coordinator [blocked] No active workers; latest posts {refs_str}"
 
         res = self.post_message(stall_text, sender=sender, sector="main")
         post = res["post"]
@@ -281,12 +281,12 @@ class SwarmEngine:
     # Primary Swarm Control Multiplexer
     # ------------------------------------------------------------------
 
-    def swarm(self, action: str, caller: str = "foreman", **kwargs: Any) -> dict[str, Any]:
+    def swarm(self, action: str, caller: str = "coordinator", **kwargs: Any) -> dict[str, Any]:
         """Execute a swarm management action with strict ownership and lifecycle rules."""
         if not isinstance(action, str) or not action.strip():
             raise SwarmValidationError("Action is required.")
         act = action.strip().lower()
-        caller_name = str(caller or "foreman").strip()
+        caller_name = str(caller or "coordinator").strip()
 
         if act == "status":
             return self._action_status()
@@ -298,15 +298,15 @@ class SwarmEngine:
             return self._action_add(caller=caller_name, **kwargs)
         if act == "model":
             return self._action_model(caller=caller_name, **kwargs)
-        if act == "retire":
-            return self._action_retire(caller=caller_name, **kwargs)
+        if act == "remove":
+            return self._action_remove(caller=caller_name, **kwargs)
         if act == "sector":
             return self._action_sector(caller=caller_name, **kwargs)
         if act == "plan":
             return self._action_plan(caller=caller_name, **kwargs)
 
         raise SwarmValidationError(
-            f"Unknown swarm action '{action}'. Valid actions: status, title, models, add, model, retire, sector, plan."
+            f"Unknown swarm action '{action}'. Valid actions: status, title, models, add, model, remove, sector, plan."
         )
 
     def _require_valid_caller(self, state: dict[str, Any], caller: str) -> dict[str, Any]:
@@ -314,8 +314,8 @@ class SwarmEngine:
         member = next((m for m in members if m.get("name") == caller), None)
         if member is None:
             raise SwarmPermissionError(f"Unknown caller '{caller}'.")
-        if member.get("state") == "retired":
-            raise SwarmPermissionError(f"Retired member '{caller}' cannot perform swarm actions.")
+        if member.get("state") == "removed":
+            raise SwarmPermissionError(f"Removed member '{caller}' cannot perform swarm actions.")
         return member
 
     def _action_status(self) -> dict[str, Any]:
@@ -335,8 +335,8 @@ class SwarmEngine:
             }
 
     def _action_title(self, *, caller: str, **kwargs: Any) -> dict[str, Any]:
-        if caller != "foreman":
-            raise SwarmPermissionError("Only 'foreman' may set the swarm title.")
+        if caller != "coordinator":
+            raise SwarmPermissionError("Only 'coordinator' may set the swarm title.")
         new_title = str(kwargs.get("title") or "").strip()
         if not new_title:
             raise SwarmValidationError("Title must be a non-empty string.")
@@ -427,13 +427,13 @@ class SwarmEngine:
             members: list[dict[str, Any]] = state.get("members", [])
             members_by_name = {m["name"]: m for m in members}
 
-            # Enforce unique names and permanent ban on retired names
+            # Enforce unique names and permanent ban on removed names
             for t_name, _ in specs:
                 if t_name in members_by_name:
                     prev = members_by_name[t_name]
-                    if prev.get("state") == "retired":
+                    if prev.get("state") == "removed":
                         raise SwarmValidationError(
-                            f"Worker name '{t_name}' was previously retired and cannot be reused."
+                            f"Worker name '{t_name}' was previously removed and cannot be reused."
                         )
                     raise SwarmValidationError(f"Worker '{t_name}' already exists.")
 
@@ -458,16 +458,16 @@ class SwarmEngine:
             if raw_backend:
                 resolved_backend = normalize_backend(str(raw_backend))
             elif raw_model:
-                fallback_b = caller_member["backend"] if caller != "foreman" else "codex"
+                fallback_b = caller_member["backend"] if caller != "coordinator" else "codex"
                 resolved_backend = infer_backend_for_model(str(raw_model), fallback_backend=fallback_b)
-            elif caller != "foreman":
+            elif caller != "coordinator":
                 resolved_backend = normalize_backend(caller_member.get("backend", "codex"))
             else:
                 resolved_backend = "codex"
 
             if raw_model:
                 resolved_model = str(raw_model).strip()
-            elif caller != "foreman" and caller_member.get("backend") == resolved_backend:
+            elif caller != "coordinator" and caller_member.get("backend") == resolved_backend:
                 resolved_model = str(caller_member.get("model") or default_model_for_backend(resolved_backend))
             else:
                 resolved_model = default_model_for_backend(resolved_backend)
@@ -493,7 +493,7 @@ class SwarmEngine:
                 brief_sector = explicit_sectors[0]
                 worker_sectors = ["main", *[c for c in explicit_sectors if c != "main"]]
             else:
-                if caller != "foreman":
+                if caller != "coordinator":
                     inherited = [
                         c
                         for c in caller_member.get("sectors", ["main"])
@@ -536,7 +536,7 @@ class SwarmEngine:
                 }
 
             inherit_base = (
-                Path(caller_member["workspace_path"]) if caller != "foreman" else self.workspace_dir
+                Path(caller_member["workspace_path"]) if caller != "coordinator" else self.workspace_dir
             )
 
             ts = now_iso()
@@ -555,7 +555,7 @@ class SwarmEngine:
                 record = make_member_record(
                     name=t_name,
                     role=resolved_role,
-                    state="standby",
+                    state="waiting",
                     backend=resolved_backend,
                     model=resolved_model,
                     workspace_mode=ws_mode,
@@ -607,7 +607,6 @@ class SwarmEngine:
                     "deferred_start": not auto_start,
                     "last_dispatched_seq": post["seq"],
                     "turn_count": 0,
-                    "halted_on_error": False,
                 }
 
             # Set every newly added worker's cursor to current head_seq (past startup briefs!)
@@ -659,17 +658,17 @@ class SwarmEngine:
             target = next((m for m in members if m.get("name") == target_name), None)
             if target is None:
                 raise SwarmNotFoundError(f"Unknown member '{target_name}'.")
-            if target.get("state") == "retired":
-                raise SwarmValidationError(f"Cannot switch model of retired member '{target_name}'.")
+            if target.get("state") == "removed":
+                raise SwarmValidationError(f"Cannot switch model of removed member '{target_name}'.")
 
-            if caller != "foreman" and target_name != caller and target.get("added_by") != caller:
+            if caller != "coordinator" and target_name != caller and target.get("added_by") != caller:
                 raise SwarmPermissionError(
                     f"@{caller} may only switch its own model or helpers it added (@{target_name} added by @{target.get('added_by')})."
                 )
 
             if target.get("state") == "working" and target_name != caller:
                 raise SwarmValidationError(
-                    f"Member '{target_name}' is currently working; wait until it is standby before switching its model."
+                    f"Member '{target_name}' is currently working; let the current turn finish before switching its model."
                 )
 
             old_backend = str(target.get("backend", "codex"))
@@ -696,8 +695,6 @@ class SwarmEngine:
             target.update(attributes(new_backend, new_model))
             target["error"] = None
             target["updated_at"] = ts
-            if target.get("state") == "halted":
-                target["state"] = "standby"
 
             meta_map: dict[str, dict[str, Any]] = state.setdefault("member_meta", {})
             meta = meta_map.setdefault(target_name, {})
@@ -705,8 +702,9 @@ class SwarmEngine:
                 target["session_id"] = None
                 meta["needs_history_seed"] = True
 
-            if meta.get("halted_on_error", False):
-                meta["halted_on_error"] = False
+            if target["state"] == "stopped":
+                target["state"] = "waiting"
+                meta.pop("stopped_at_seq", None)
                 resume_after_switch = True
                 meta["pending_resume"] = "Model changed. Resume unfinished work."
 
@@ -735,20 +733,20 @@ class SwarmEngine:
 
         self.notify_state_change()
 
-        if resume_after_switch and self.auto_dispatch and target_name != "foreman":
+        if resume_after_switch and self.auto_dispatch and target_name != "coordinator":
             # The disk watcher may have already claimed the persisted resume.
             self.dispatcher.maybe_schedule_member(target_name)
 
         return {"ok": True, "member": cleaned}
 
-    def _action_retire(self, *, caller: str, **kwargs: Any) -> dict[str, Any]:
+    def _action_remove(self, *, caller: str, **kwargs: Any) -> dict[str, Any]:
         raw_name = str(kwargs.get("name") or "").strip()
         if not raw_name:
-            raise SwarmValidationError("Member name or group prefix is required for retirement.")
-        if raw_name == "foreman":
-            raise SwarmPermissionError("Cannot retire 'foreman'.")
+            raise SwarmValidationError("Member name or group prefix is required for removal.")
+        if raw_name == "coordinator":
+            raise SwarmPermissionError("Cannot remove 'coordinator'.")
 
-        retired_records: list[dict[str, Any]] = []
+        removed_records: list[dict[str, Any]] = []
         with self.store.lock():
             state = self.store.load_swarm()
             self._require_valid_caller(state, caller)
@@ -759,44 +757,44 @@ class SwarmEngine:
             if not targets:
                 raise SwarmNotFoundError(f"Unknown member or group '{raw_name}'.")
 
-            if caller != "foreman":
+            if caller != "coordinator":
                 for target in targets:
                     if target.get("added_by") != caller:
                         raise SwarmPermissionError(
-                            f"@{caller} can only retire helpers it added; @{target['name']} was added by @{target.get('added_by')}."
+                            f"@{caller} can only remove helpers it added; @{target['name']} was added by @{target.get('added_by')}."
                         )
 
             # Validate the whole group under the claim lock before changing any member.
-            targets = [m for m in targets if m.get("state") != "retired"]
-            retired_names_set = {m["name"] for m in targets}
+            targets = [m for m in targets if m.get("state") != "removed"]
+            removed_names_set = {m["name"] for m in targets}
             for target in targets:
                 if target.get("state") == "working":
-                    raise SwarmValidationError(f"Cannot retire working member @{target['name']}.")
+                    raise SwarmValidationError(f"Cannot remove working member @{target['name']}.")
                 path = validate_cleanup(
                     workspace_dir=self.workspace_dir, state_dir=self.state_dir, member=target,
                 )
                 if path is None:
                     continue
                 for other in members:
-                    if other["name"] in retired_names_set or other.get("state") == "retired":
+                    if other["name"] in removed_names_set or other.get("state") == "removed":
                         continue
                     if Path(other["workspace_path"]).resolve().is_relative_to(path):
                         raise SwarmValidationError(
-                            f"Cannot retire @{target['name']}: @{other['name']} still uses {path}."
+                            f"Cannot remove @{target['name']}: @{other['name']} still uses {path}."
                         )
 
             ts = now_iso()
             for target in targets:
-                target["state"] = "retired"
+                target["state"] = "removed"
                 target["updated_at"] = ts
-                retired_records.append(dict(target))
+                removed_records.append(dict(target))
 
             for ch in state.get("sectors", []):
-                ch["subscribers"] = [s for s in (ch.get("subscribers") or []) if s not in retired_names_set]
+                ch["subscribers"] = [s for s in (ch.get("subscribers") or []) if s not in removed_names_set]
 
             self.store.save_swarm(state)
 
-        for rec in retired_records:
+        for rec in removed_records:
             cleanup_workspace(
                 workspace_dir=self.workspace_dir,
                 state_dir=self.state_dir,
@@ -806,7 +804,7 @@ class SwarmEngine:
         self.notify_state_change()
         return {
             "ok": True,
-            "retired": [r["name"] for r in retired_records],
+            "removed": [r["name"] for r in removed_records],
         }
 
     def _action_sector(self, *, caller: str, **kwargs: Any) -> dict[str, Any]:
@@ -845,20 +843,20 @@ class SwarmEngine:
                 for n in names:
                     if n in members_by_name:
                         m = members_by_name[n]
-                        if m.get("state") == "retired":
-                            raise SwarmValidationError(f"Cannot modify sectors for retired member '{n}'.")
+                        if m.get("state") == "removed":
+                            raise SwarmValidationError(f"Cannot modify sectors for removed member '{n}'.")
                         resolved.append(m)
                     else:
                         group = [
                             m
                             for m in members_list
-                            if is_group_member_of(m["name"], n) and m.get("state") != "retired"
+                            if is_group_member_of(m["name"], n) and m.get("state") != "removed"
                         ]
                         if not group:
                             raise SwarmNotFoundError(f"Unknown member '{n}'.")
                         resolved.extend(group)
 
-                if caller != "foreman":
+                if caller != "coordinator":
                     for m in resolved:
                         if m["name"] != caller and m.get("added_by") != caller:
                             raise SwarmPermissionError(
@@ -873,7 +871,7 @@ class SwarmEngine:
                 has_explicit_targets = any(
                     kwargs.get(k) is not None for k in ("name", "member", "members", "subscribers")
                 )
-                initial_targets = _resolve_target_members(default_to_caller=(caller != "foreman")) if (has_explicit_targets or caller != "foreman") else []
+                initial_targets = _resolve_target_members(default_to_caller=(caller != "coordinator")) if (has_explicit_targets or caller != "coordinator") else []
                 sub_names: list[str] = []
                 for m in initial_targets:
                     if m["name"] not in sub_names:
@@ -900,9 +898,9 @@ class SwarmEngine:
             if op == "archive":
                 if ch_name == "main":
                     raise SwarmValidationError("Cannot archive '#main'.")
-                if caller != "foreman" and ch_obj.get("creator") != caller:
+                if caller != "coordinator" and ch_obj.get("creator") != caller:
                     raise SwarmPermissionError(
-                        f"Only 'foreman' or sector creator '@{ch_obj.get('creator')}' can archive '#{ch_name}'."
+                        f"Only 'coordinator' or sector creator '@{ch_obj.get('creator')}' can archive '#{ch_name}'."
                     )
                 ch_obj["archived"] = True
                 self.store.save_swarm(state)
@@ -994,14 +992,14 @@ class SwarmEngine:
     def post_message(
         self,
         text: str,
-        sender: str = "foreman",
+        sender: str = "coordinator",
         sector: str = "main",
         direct_to: str | None = None,
     ) -> dict[str, Any]:
         """Append a message to comms.jsonl, enforce addressing/sector rules, and wake recipients."""
         if not isinstance(text, str) or not text.strip():
             raise SwarmValidationError("Message text must be a non-empty string.")
-        sender_name = str(sender or "foreman").strip()
+        sender_name = str(sender or "coordinator").strip()
         ch_name = normalize_sector_name(sector or "main")
         dm_target = str(direct_to).strip() if direct_to else None
 
@@ -1010,19 +1008,16 @@ class SwarmEngine:
             members: list[dict[str, Any]] = state.get("members", [])
             members_by_name = {m["name"]: m for m in members}
 
-            if sender_name not in ("foreman", "system", "monitor"):
-                if sender_name not in members_by_name:
-                    raise SwarmValidationError(f"Unknown sender '{sender_name}'.")
-                if members_by_name[sender_name].get("state") == "retired":
-                    raise SwarmPermissionError(f"Retired member '{sender_name}' cannot post messages.")
-            elif sender_name in members_by_name and members_by_name[sender_name].get("state") == "retired":
-                raise SwarmPermissionError(f"Retired member '{sender_name}' cannot post messages.")
+            if sender_name != "system" and sender_name not in members_by_name:
+                raise SwarmValidationError(f"Unknown sender '{sender_name}'.")
+            if members_by_name.get(sender_name, {}).get("state") == "removed":
+                raise SwarmPermissionError(f"Removed member '{sender_name}' cannot post messages.")
 
             if dm_target is not None:
                 if dm_target not in members_by_name:
                     raise SwarmNotFoundError(f"Unknown direct_to recipient '{dm_target}'.")
-                if members_by_name[dm_target].get("state") == "retired":
-                    raise SwarmValidationError(f"Cannot direct-message retired member '{dm_target}'.")
+                if members_by_name[dm_target].get("state") == "removed":
+                    raise SwarmValidationError(f"Cannot direct-message removed member '{dm_target}'.")
 
             sectors_by_name = {c["name"]: c for c in state.get("sectors", [])}
             if ch_name not in sectors_by_name:
@@ -1052,8 +1047,8 @@ class SwarmEngine:
                 s_mem["last_snippet"] = text.replace("\n", " ").strip()[:140]
                 s_mem["updated_at"] = post["ts"]
 
-            # Foreman [done] with no @ mentions marks swarm done=True and quiets stall monitor
-            if (sender_name == "foreman" and is_done and dm_target is None
+            # Coordinator [done] with no @ mentions marks swarm done=True and quiets stall monitor
+            if (sender_name == "coordinator" and is_done and dm_target is None
                     and not ch_mentions and not AT_MENTION_RE.search(strip_code_spans(text))):
                 state["done"] = True
 
@@ -1063,16 +1058,16 @@ class SwarmEngine:
                 self._last_activity_mono = time.monotonic()
 
             sectors_map_snapshot = dict(sectors_by_name)
-            standby_candidates = [
+            wake_candidates = [
                 dict(m)
                 for m in members
-                if m.get("name") != "foreman" and m.get("state") == "standby"
+                if m.get("name") != "coordinator" and m.get("state") in ("waiting", "stopped")
             ]
 
         self.notify_state_change(seq=int(post["seq"]))
 
         if self.auto_dispatch:
-            for m in standby_candidates:
+            for m in wake_candidates:
                 if self.post_wakes_member(
                     post,
                     member=m,
@@ -1087,7 +1082,7 @@ class SwarmEngine:
         self,
         member_name: str,
         text: str,
-        sender: str = "foreman",
+        sender: str = "coordinator",
     ) -> dict[str, Any]:
         """Send a private direct message to member_name, log to transcript, and wake directly."""
         target = str(member_name or "").strip()
@@ -1101,24 +1096,24 @@ class SwarmEngine:
             members_by_name = {m["name"]: m for m in state.get("members", [])}
             if target not in members_by_name:
                 raise SwarmNotFoundError(f"Unknown member '{target}'.")
-            if members_by_name[target].get("state") == "retired":
-                raise SwarmValidationError(f"Cannot message retired member '{target}'.")
+            if members_by_name[target].get("state") == "removed":
+                raise SwarmValidationError(f"Cannot message removed member '{target}'.")
             dm_entry = self.store.append_direct_message(target, sender=sender, text=text)
 
         self._last_activity_mono = time.monotonic()
         self.notify_state_change()
 
-        if self.auto_dispatch and target != "foreman":
+        if self.auto_dispatch and target != "coordinator":
             self.dispatcher.maybe_schedule_member(target)
 
         return {"ok": True, "message": dm_entry}
 
     def _is_privileged_all_sector_viewer(self, viewer: str, member: dict[str, Any] | None) -> bool:
-        if viewer == "foreman":
+        if viewer == "coordinator":
             return True
-        if not member and viewer in ("chronicle", "monitor"):
+        if not member and viewer in ("reporter", "monitor"):
             return True
-        if member and member.get("role") in ("foreman", "chronicle", "monitor"):
+        if member and member.get("role") in ("coordinator", "reporter", "monitor"):
             return True
         return False
 
@@ -1128,7 +1123,7 @@ class SwarmEngine:
         *,
         since: int = 0,
         sector: str | None = None,
-        viewer: str = "foreman",
+        viewer: str = "coordinator",
         state: dict[str, Any] | None = None,
         seqs: list[int] | None = None,
     ) -> list[dict[str, Any]]:
@@ -1168,7 +1163,7 @@ class SwarmEngine:
 
             dm_to = post.get("direct_to")
             if dm_to is not None:
-                if viewer != "foreman" and dm_to != viewer and post.get("sender") != viewer:
+                if viewer != "coordinator" and dm_to != viewer and post.get("sender") != viewer:
                     continue
 
             if allowed_sectors is not None and post.get("sector") not in allowed_sectors:
@@ -1182,13 +1177,13 @@ class SwarmEngine:
         self,
         since: int = 0,
         sector: str | None = None,
-        viewer: str = "foreman",
+        viewer: str = "coordinator",
         advance_cursor: bool = True,
         seqs: list[int] | None = None,
         limit: int | None = None,
     ) -> dict[str, Any]:
         """Read comms messages oldest-first with sector isolation and optional cursor advancement."""
-        viewer_name = str(viewer or "foreman").strip()
+        viewer_name = str(viewer or "coordinator").strip()
         since_val = int(since or 0)
 
         cursor_advanced = False
@@ -1246,7 +1241,7 @@ class SwarmEngine:
         mentions_only: bool = True,
     ) -> bool:
         """Evaluate swarm wakeup addressing rules for a single post."""
-        v_name = viewer_name or (str(member.get("name")) if member else "foreman")
+        v_name = viewer_name or (str(member.get("name")) if member else "coordinator")
         if post.get("sender") == v_name:
             return False
 
@@ -1290,11 +1285,11 @@ class SwarmEngine:
         self,
         since: int,
         mentions_only: bool = True,
-        viewer: str = "foreman",
+        viewer: str = "coordinator",
         timeout: float = 30.0,
     ) -> dict[str, Any]:
         """Zero-token wait until a qualifying message > since arrives (in-process + cross-process)."""
-        viewer_name = str(viewer or "foreman").strip()
+        viewer_name = str(viewer or "coordinator").strip()
         since_seq = int(since or 0)
         deadline = time.monotonic() + max(0.0, float(timeout))
         initial_dms = len(self.store.read_direct_messages(viewer_name, undelivered_only=False))

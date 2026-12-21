@@ -55,7 +55,7 @@ class CrossProcessDeliveryTests(unittest.TestCase):
             with server.store.lock():
                 # The CLI holds a separate file lock, so stage its completed write
                 # through the reentrant store just before a local notification.
-                server.store.append_direct_message("reader", "foreman", "request")
+                server.store.append_direct_message("reader", "coordinator", "request")
                 server.notify_state_change()
             self.assertTrue(received.wait(5))
             self.assertTrue(server.dispatcher.wait_for_idle(5))
