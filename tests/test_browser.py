@@ -281,8 +281,14 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual(p.inner_text(".sector-status"), "Done")
         home = p.locator(".build-map [data-filter-team='all']")
         self.assertEqual(home.locator(".map-caption text").all_text_contents(), ["Goal", "DONE · 1/1"])
-        mound = home.locator(".anthill").bounding_box()
-        coord = home.locator(".ant-sprite").bounding_box()
+        # A live refresh can replace the SVG between separate bounding_box calls.
+        mound, coord = p.wait_for_function("""() => {
+            const goal = document.querySelector(".build-map [data-filter-team='all']");
+            const boxes = [".anthill", ".ant-sprite"].map(sel =>
+                goal?.querySelector(sel)?.getBoundingClientRect());
+            if (boxes.some(box => !box?.width || !box.height)) return false;
+            return boxes.map(box => box.toJSON());
+        }""").json_value()
         self.assertAlmostEqual(mound["x"] + mound["width"]/2, coord["x"] + coord["width"]/2, delta=1)
         self.assertLess(mound["y"] + mound["height"], coord["y"])
         p.click("[data-zone='0']")
@@ -296,7 +302,7 @@ class BrowserTests(unittest.TestCase):
         for count in range(1, 10):
             slots = self.page.evaluate("""async count => {
               const {buildMap} = await import('./buildmap.js');
-              const members = Array.from({length:count}, (_,i)=>({name:'m'+i,state:i%2?'working':'idle'}));
+              const members = Array.from({length:count}, (_,i)=>({name:'m'+i,state:i%2?'working':'waiting'}));
               const thread = {id:'task',title:'Test',taskNames:members.map(m=>m.name),
                               builtCount:0,totalCount:count,status:'In Progress'};
               const root = document.createElement('div');
