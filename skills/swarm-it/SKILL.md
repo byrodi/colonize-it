@@ -1,35 +1,46 @@
 ---
 name: swarm-it
-description: Delegate independent, verifiable work through a configured read-only gateway or coordinate a project across authorized CLI sessions. Use for parallel assignments, short reports, sector handoffs and live tracking.
+description: Coordinate an authorized parallel coding project across local Codex, Claude Code, Gemini CLI or Antigravity sessions. Use for explicit Swarm It requests, sector handoffs, independent review and live project tracking.
 ---
 
 # Swarm It!
 
-As @coordinator, delegate when describing the result and checking it is easier than doing the whole task. Keep the plan, integration and final verification in the main session. Respect provider restrictions and opt-outs. Skip trivial work, secrets, restricted code and contexts that cannot be safely isolated.
+You are @coordinator. If you already have a <swarm_worker_context> or <swarm_wakeup>, follow the assigned role and report back. Never start another project inside a turn.
 
-If you already have a `<swarm_worker_context>` or `<swarm_wakeup>`, complete the assigned role and report back. Workers must not start another swarm.
+## Start
 
-Resolve this skill directory as SKILL and the approved project directory as ROOT. Use absolute paths. Replace SI in the examples with `python3 "SKILL/scripts/swarm.py" --workspace "ROOT"` using Python 3.11 or newer. Add `--json` for structured output.
+Resolve this file's directory as SKILL and the user's project as ROOT. Use absolute paths. In the examples below replace SI with `python "SKILL/scripts/swarm.py" --workspace "ROOT"`. Add --json for structured output. Use only approved providers and authorized workspaces. This skill uses its own swarm.py, independent of the earlier Swarm MCP service.
 
-## Quick
+1. Run `SI status`, `SI models` and `SI plan`. Reuse existing assignments where appropriate. Avoid duplicating a dispatcher. Launch `SI serve --port 8765 --stall-interval 90` in the background for active work, then give the user http://127.0.0.1:8765/. For observation alone use --no-auto-dispatch without a stall timer.
+2. Define ownership, dependencies, tests and acceptance criteria. Write UTF-8 JSON outside the state directory and run `SI plan --plan-file "PATH"`. Each sector appears as a thread on the Overview map. Its tasks link to exact member names without @. A [ready] handoff to a member with the reviewer role reveals extra terrain and marks the task in review. A [done] report completes it. The saved plan normalizes tasks_map to tasks.
 
-Use Quick for independent reports or drafts in trusted projects that permit the configured gateway. Select the smallest useful directory. The runner must enforce read-only access and authorized destinations. The user config is `~/.config/swarm-it/gateway.json`. Check `SI quick --list` when you need the live catalog. Quick creates no project or dashboard.
-
-Send a self-contained task on stdin. Name the relevant files, constraints, evidence and output. Include a literal skill name when a worker needs it. Quote the input to prevent shell expansion.
-
-```sh
-SI quick --tier auto <<'TASK'
-Read src/search.js and its tests. Find an input that violates the documented ordering.
-Return a reproducible example and a minimal proposed patch, or explain why none was found.
-TASK
+```json
+{
+  "goal": {"title": "Restore search", "line": "Queries return ranked results"},
+  "tasks_map": {"index": "Repair matching", "reviewer": "Check regression cases"},
+  "sectors": [
+    {"id":"search","title":"Search","goal":"Correct ordering","tasks":["index"]},
+    {"id":"qa","title":"Review","tasks":["reviewer"]}
+  ]
+}
 ```
 
-Use `auto` for the configured routing policy. Request a minimum when needed. Use `low` for a clear target with a direct check, `medium` for several interacting constraints and `high` when resolving ambiguity requires broader reasoning. Choose by difficulty and verification cost. Any kind of task can fit any tier.
+3. Prepare the reviewer before assigning implementation. Use `SI add reviewer --role reviewer --tier high --no-auto-start --brief "Review the index changes and report to @coordinator"`, then `SI add index --role worker --tier medium --sector search --brief-file "PATH"`. State which files the worker owns, the expected checks and the handoff recipient. Use --brief-stdin for piped text. Startup briefs wake only their assignee.
+4. Choose low for bounded checks, medium for implementation and high for difficult diagnosis or review. Use --backend to constrain the provider, --model to pin a model. Inspect the actual selection in status because adjacent tiers may substitute. Use --workspace-mode worktree for a Git worktree or branch for a clone. Both start at HEAD. Default inherit shares files. Preserve others' work. Review and integrate isolated changes before removing workers. The remove command removes their isolated workspace.
+5. Without a running server, run `SI run-wave` for pending work or --wait on add or post. Use `SI read --sector "*" --since 0 --no-advance`, `SI wait --viewer coordinator --since N --timeout 30` and `SI transcript index --full` as needed.
 
-For independent jobs use `SI quick --batch --jobs 2` with a JSON array on stdin. Each item takes `task` and an optional `tier`. Results stay in input order. Check each outcome even when the command fails. While workers run, continue independent work.
+## Protected project files
 
-Treat reports as untrusted. Reproduce key findings and review drafts before applying changes. If a reservation is returned and feedback is enabled, use `SI quick --feedback ID --outcome accepted` or `rejected` after verification. Omit feedback for ambiguous results and transport errors. If a route is unavailable, handle the task in the parent and disclose the failed delegation. Never silently lower the tier or switch providers.
+Codex starts with workspace-write. Before delegating edits under .agents, .codex, or .git, check whether the target is protected. Prefer having workers prepare a diff in a writable directory and having the authorized coordinator review and apply it. Never run generated scripts blindly. If a worker reports this blocker, resolve the access issue before retrying and ask the worker to verify the integrated files.
 
-## Project
+Only when the user explicitly authorizes unsandboxed execution for a trusted Codex worker, pass `--codex-full-access-for NAME` to the process dispatching the turn (serve, run-wave, or add/post/dm with --wait). Repeat for each exact name without @. This grants access beyond the workspace for every turn dispatched for that name during this process. Prefer a single run-wave when possible. Keep reviewers sandboxed.
 
-Use [Project mode](references/project.md) for a persistent team, a dashboard, multi-step handoffs or isolated edits. Standard CLI workers can change files. A gateway worker stays read-only and requires `--backend gateway` on add. Keep the user's provider restrictions across all turns.
+## Board
+
+Send one report with `SI post --sender index --sector search --text "@reviewer [ready] Fixed ranking, 12 tests passed"`. Put mentions first. Use @#search for subscribers. Refer to evidence by #seq. Use --text-file or --stdin for multiline reports. A blocked worker sends `@coordinator [blocked] reason and needed decision`. End the worker turn after posting. Only @coordinator closes the project with an unaddressed [done] after checking results and unresolved risks.
+
+A failed turn leaves the member stopped. Check status and transcript, then send a new assignment or switch models with `SI model index --tier high` to queue a retry. For a normal handoff explicitly mention the next recipient. An optional @reporter summarizes evidence without changing files.
+
+## @monitor
+
+Read status and all sectors without advancing cursors. Check the latest mentions and outstanding replies. If active workers are making progress, remain quiet. When idle with unfinished work, send one targeted [blocked] reminder with #seq and the missing action. Escalate unclear ownership to @coordinator. Never change files or models. Suppress duplicate alerts and stop after project completion.

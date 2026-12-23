@@ -1,4 +1,4 @@
-"""Multi-harness backend adapter registry for Swarm It! (`codex`, `agy`/`gemini`, `claude`, `gateway`, `script`)."""
+"""Multi-harness backend adapter registry for Swarm It! (`codex`, `agy`/`gemini`, `claude`, `script`)."""
 
 from __future__ import annotations
 
@@ -16,7 +16,6 @@ from .base import (
 )
 from .claude_adapter import ClaudeAdapter, find_claude_launcher
 from .codex_adapter import CodexAdapter, discover_codex_models, find_codex_launcher
-from .gateway_adapter import GatewayAdapter
 from .script_adapter import (
     ScriptAdapter,
     clear_script_handlers,
@@ -29,7 +28,6 @@ SUPPORTED_BACKENDS: tuple[str, ...] = (
     "agy",
     "gemini",
     "claude",
-    "gateway",
     "script",
     "mock",
 )
@@ -52,8 +50,6 @@ def get_adapter(backend: str | BaseAdapter | None = "codex") -> BaseAdapter:
         return AgyGeminiAdapter(variant=key)
     if key == "claude":
         return ClaudeAdapter()
-    if key == "gateway":
-        return GatewayAdapter()
     if key in ("script", "mock"):
         return ScriptAdapter(variant=key)
 
@@ -75,7 +71,6 @@ __all__ = [
     "BaseAdapter",
     "ClaudeAdapter",
     "CodexAdapter",
-    "GatewayAdapter",
     "ScriptAdapter",
     "build_worker_env",
     "build_worker_prompt",

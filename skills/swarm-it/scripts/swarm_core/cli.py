@@ -12,8 +12,6 @@ from typing import Any
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from adapters.gateway_adapter import GATEWAY_TIERS, GatewayError
-from swarm_core import quick
 from swarm_core.engine import SwarmEngine
 from swarm_core.models import WORKER_ROLES, WORKSPACE_MODES, SwarmError
 from swarm_core.server import run_server
@@ -108,10 +106,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    quick.add_arguments(sub.add_parser(
-        "quick", parents=[sub_common], help="Run read-only gateway tasks from stdin without a board."
-    ))
-
     # init
     p_init = sub.add_parser("init", parents=[sub_common], help="Initialize .swarm-it/ state in workspace.")
     p_init.add_argument("--title", help="Optional initial swarm title.")
@@ -137,10 +131,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_add.add_argument("brief_pos", nargs="?", help="Worker public brief.")
     p_add.add_argument("--brief", "-b", dest="brief_opt", help="Worker public brief.")
     p_add.add_argument("--role", help=f"Role override ({', '.join(WORKER_ROLES)}).")
-    p_add.add_argument("--backend", help="Execution backend (codex, agy, gemini, claude, gateway, script, mock).")
+    p_add.add_argument("--backend", help="Execution backend (codex, agy, claude, script, mock).")
     p_add.add_argument("--brief-file")
     p_add.add_argument("--brief-stdin", "--stdin", action="store_true")
-    p_add.add_argument("--tier", choices=GATEWAY_TIERS, help="Capability level (auto is gateway-only).")
+    p_add.add_argument("--tier", choices=("low","medium","high"))
     p_add.add_argument("--model", "-m", help="Model ID to pin worker to.")
     p_add.add_argument(
         "--workspace-mode",
@@ -163,7 +157,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_model = sub.add_parser("model", parents=[sub_common], help="Switch model of a waiting/stopped member or self.")
     p_model.add_argument("name_pos", nargs="?", help="Target member name (defaults to caller).")
     p_model.add_argument("--name", dest="name_opt", help="Target member name.")
-    p_model.add_argument("--tier", choices=GATEWAY_TIERS, help="Capability level (auto is gateway-only).")
+    p_model.add_argument("--tier", choices=("low","medium","high"))
     p_model.add_argument("--model", "-m", help="New model ID (omit to inherit caller's model).")
     p_model.add_argument("--backend", help="Optional backend switch.")
     p_model.add_argument("--caller", default=_default_member(), help="Caller performing the switch.")
@@ -320,9 +314,6 @@ def main(argv: list[str] | None = None) -> int:
 
     needs_dispatch = cmd == "run-wave" or bool(getattr(args, "wait", False))
     try:
-        if cmd == "quick":
-            return quick.run(args, workspace_dir)
-
         with SwarmEngine(workspace_dir=workspace_dir, state_dir=state_dir, auto_dispatch=needs_dispatch,
                             codex_full_access_for=trusted) as engine:
             if cmd == "init":
@@ -509,7 +500,7 @@ def main(argv: list[str] | None = None) -> int:
                     print(res["errors"] or "Dispatch timed out", file=sys.stderr)
                 return 0 if res["ok"] else 1
 
-    except (SwarmError, GatewayError) as exc:
+    except SwarmError as exc:
         if as_json:
             print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
         else:

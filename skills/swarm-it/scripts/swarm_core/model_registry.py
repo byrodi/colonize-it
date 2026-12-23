@@ -3,7 +3,6 @@ import re
 from functools import lru_cache
 
 from adapters.codex_adapter import discover_codex_models, find_codex_launcher, get_codex_home
-from adapters.gateway_adapter import GATEWAY_TIERS
 from adapters.claude_adapter import discover_claude_models
 from adapters.agy_gemini_adapter import discover_gemini_models
 from .models import SwarmValidationError
@@ -47,12 +46,6 @@ def classify(row):
 
 
 def discover(backend=None):
-    # These are routing requests. Only an explicit backend can select one.
-    # Never run the user's gateway command during ordinary CLI discovery.
-    if backend == "gateway":
-        return [dict(id="gateway/" + level, name="Gateway " + level, backend="gateway",
-                     tier=level, default=level == "auto", available=True, recommended_effort=None)
-                for level in GATEWAY_TIERS]
     rows = []
     if backend in (None, "codex"):
         home = get_codex_home()
@@ -77,16 +70,10 @@ def catalog(state, backend=None):
 
 
 def select_model(rows, tier, backend=None):
-    if backend == "gateway":
-        match = next((r for r in rows if r["backend"] == backend and r["tier"] == tier
-                      and r["available"]), None)
-        if not match:
-            raise SwarmValidationError("Gateway tier unavailable")
-        return match
     if tier not in TIERS:
         raise SwarmValidationError("Expected low, medium or high")
     candidates = [m for m in rows if m["available"] and (m["backend"] == backend if backend
-                  else m["backend"] not in ("mock", "script", "gateway"))]
+                  else m["backend"] not in ("mock", "script"))]
     if not candidates:
         raise SwarmValidationError("No available model. Check launchers and quota or explicitly select --backend script.")
     return max(candidates, key=lambda m: (
@@ -95,7 +82,5 @@ def select_model(rows, tier, backend=None):
 
 def attributes(backend, model):
     row = next((r for r in discover(backend) if r["id"] == model), None)
-    if not row and backend == "gateway":
-        raise SwarmValidationError("Gateway workers use --tier instead of a model pin")
     row = row or classify(dict(id=model, backend=backend))
     return {"tier": row["tier"], "model_reasoning_effort": row["recommended_effort"]}

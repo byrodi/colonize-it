@@ -10,7 +10,7 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any, Callable
 
-from .models import SwarmError, now_iso
+from .models import now_iso
 
 if TYPE_CHECKING:
     from .engine import SwarmEngine
@@ -279,11 +279,7 @@ class SwarmDispatcher:
                 history = store.read_transcript(member_name, full=True)
                 failed = next((h for h in reversed(history) if h.get("kind") == "turn"), None)
                 if failed and not failed.get("ok"):
-                    if member["backend"] == "gateway" and failed.get("backend") != "gateway":
-                        # Only the public brief is safe to carry across this boundary.
-                        unfinished = meta.get("initial_brief", "")
-                    else:
-                        unfinished = failed.get("unfinished") or failed.get("prompt", "")
+                    unfinished = failed.get("unfinished") or failed.get("prompt", "")
                     if unfinished:
                         resume_note += "\n[Unfinished turn]\n" + unfinished
             needs_initial = not bool(meta.get("initial_turn_started", True))
@@ -362,15 +358,6 @@ class SwarmDispatcher:
             resume_note=resume_note,
         )
 
-        # A fresh gateway turn gets the addressed task only. Prior CLI
-        # transcripts and other board messages stay with the coordinator.
-        addressed = "\n".join([
-            meta.get("initial_brief", "") if include_initial_brief else "",
-            *(p["text"] for p in qualifying_posts if p["seq"] != meta.get("brief_seq")),
-            *(dm["text"] for dm in undelivered_dms),
-        ])
-        if member["backend"] == "gateway":
-            prompt_text = "\n".join(filter(None, (unfinished, addressed.strip())))
         return {
             "turn": turn_number,
             "unfinished": unfinished,
@@ -379,7 +366,11 @@ class SwarmDispatcher:
             "prompt": prompt_text,
             # Only addressed inputs may execute script directives. Other Board
             # traffic and historical context remain visible to normal workers.
-            "directive_text": addressed,
+            "directive_text": "\n".join([
+                meta.get("initial_brief", "") if include_initial_brief else "",
+                *(p["text"] for p in qualifying_posts if p["seq"] != meta.get("brief_seq")),
+                *(dm["text"] for dm in undelivered_dms),
+            ]),
             "trigger": trigger_label,
             "snapshot_seq": max_consumed_seq,
         }
@@ -580,18 +571,6 @@ class SwarmDispatcher:
 
         store = self.engine.store
         store.append_transcript(name, compact_entry, full_entry)
-
-        # A read-only worker cannot write to the board. Never interpret
-        # model output as routing directives, tags or worker mentions.
-        if backend == "gateway" and ok:
-            try:
-                self.engine.post_message(
-                    f"@coordinator [done] Report available in transcript {name} --full (turn {turn_num}).",
-                    sender=name,
-                )
-            except SwarmError:
-                # A coordinator can remove a member while a turn is running.
-                pass
 
         should_check_followup = False
         with store.lock():

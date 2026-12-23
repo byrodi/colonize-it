@@ -1,11 +1,5 @@
 # Changelog
 
-## Unreleased
-
-- Quick mode sends individual tasks or parallel batches to a user-configured read-only gateway.
-- Project workers can use the same gateway with explicit minimum tiers, isolated input and coordinator reports.
-- Inspect the gateway catalog and submit verified feedback without starting a project.
-
 ## v0.6.0 · 2026-12-21
 
 ### Roles and member states
