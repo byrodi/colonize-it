@@ -76,6 +76,8 @@ def default_model_for_backend(backend: str) -> str:
 
 
 def infer_backend_for_model(model, fallback_backend="codex"):
+    if model.startswith("gateway/"):
+        raise SwarmValidationError("Use --backend gateway with --tier to route a worker")
     return next((m["backend"] for m in list_catalog_models(True) if model in (m["id"], m["name"])), fallback_backend)
 
 

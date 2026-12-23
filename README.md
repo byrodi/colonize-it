@@ -6,7 +6,7 @@ Coordinate parallel coding sessions and track progress on a live pixel-art map.
 
 Give a coordinator a goal in Codex, Claude Code, Gemini CLI or Antigravity. It assigns tasks, passes results between sessions and asks a reviewer to verify the changes. Open the dashboard to see who is working, which tasks are blocked and what changed.
 
-[Installation](#installation) · [Examples](#usage) · [Dashboard](#dashboard) · [Model selection](#model-selection) · [Changelog](CHANGELOG.md)
+[Installation](#installation) · [Quick mode](#quick-mode) · [Examples](#usage) · [Dashboard](#dashboard) · [Model selection](#model-selection) · [Changelog](CHANGELOG.md)
 
 ![Banking Backend demo showing Transfers finishing and Reports starting](.github/images/overview.gif)
 
@@ -117,12 +117,49 @@ are blocked and whose replies the team is waiting for. Don’t start any
 agents or change files yet.
 ```
 
+## Quick mode
+
+For a short assignment, a configured gateway runner can route a read-only task without starting a dashboard, creating a board or calling the other CLIs. Use Python 3.11 or later. The coordinator checks the result and owns all edits.
+
+1. Choose a trusted local runner that implements the contract below. The runner must enforce the sandbox, allowed providers and cost policy. This repository includes the client adapter. Supply the executable and configure its authorization separately.
+2. Save `{"command":"/absolute/path/to/runner"}` in `~/.config/swarm-it/gateway.json`. Use a native executable or a Python script with a `.py` extension. On POSIX, the command and config must belong to you or root with no group or world write access. Keep credentials outside the config and workspace.
+3. Run these commands in an authorized project. Adjust the script path for your installation.
+
+```sh
+si="$HOME/.agents/skills/swarm-it/scripts/swarm.py"
+python3 "$si" quick --list
+printf '%s\n' 'Check the ordering guarantees in src/search.js and report one counterexample.' |
+  python3 "$si" quick --tier auto --cwd "$PWD"
+
+python3 "$si" quick --batch --jobs 2 <<'TASKS'
+[
+  {"task":"Check the empty-query contract in src/search.js","tier":"low"},
+  {"task":"Compare ordering across src/client.js and src/server.js","tier":"medium"}
+]
+TASKS
+```
+
+Quick accepts up to 16,384 characters per task. Batches take 1–32 independent items, up to 1 MiB total, and 1–8 parallel workers (default 2). The gateway controls actual device capacity. A failed job sets a nonzero exit code while preserving the ordered results. Use `--json` on a single task for its report and optional reservation ID. After checking a result, send `quick --feedback ID --outcome accepted` or `rejected` if supported.
+
+### Gateway runner contract
+
+| Invocation | Expected behavior |
+| --- | --- |
+| `runner --tier LEVEL --cwd DIRECTORY` | Read a UTF-8 task from stdin. Enforce the minimum level or fail. Return the final report on stdout. |
+| `runner --list` | Return JSON with a `data` array of routes containing `id`, `tier` and `ready`. |
+| `runner --feedback ID --outcome accepted\|rejected` | Record a verified outcome once for the supplied reservation. |
+
+An optional final line `[reservation ID · MODEL · DETAILS]` lets Quick expose the reservation in JSON. Return a nonzero status and a short sanitized stderr message on failure. Calls run without a shell, with limited environment variables and a ten-minute task timeout. The runner owns child cleanup. Avoid nested delegation. Keep every tool turn on the same authorized route.
+
+For a persistent assignment use `add scout --backend gateway --tier low --brief-stdin --wait`. Read the answer with `transcript scout --full --limit 1`. The dispatcher posts a fixed delivery notice on the board. The report stays in the project transcript. `models --backend gateway --all` requests the live catalog. Without explicit gateway selection, discovery and CLI routing stay unchanged.
+
 ## Requirements and compatibility
 
-You need **Python 3.11 or later** and an authenticated CLI for at least one provider. The engine uses only the Python standard library. Separate worktrees and clones require Git. Commit the project’s starting state before creating them.
+You need **Python 3.11 or later** and either an authenticated CLI or a configured gateway runner. The engine uses only the Python standard library. Separate worktrees and clones require Git. Commit the project’s starting state before creating them.
 
 | Tool | `--backend` | Verification |
 | --- | --- | --- |
+| Read-only gateway | `gateway` | Offline tests cover parallel jobs, project workers, feedback and routing failures |
 | Codex CLI | `codex` | Tested live with parallel assignments in two worktrees, independent review, and session resumption |
 | Claude Code | `claude` | Tested CLI response handling. No end-to-end run with a live model |
 | Gemini CLI | `gemini` | Adapter included. No end-to-end run with a live model |
@@ -179,7 +216,7 @@ After installation, open a new CLI session in the project you want to work on.
 | `medium` | Implementing a feature, writing tests, fixing a localized bug |
 | `high` | Diagnosing issues across components, making architectural decisions, reviewing changes independently |
 
-Use `--tier` to request a capability level. If there’s no exact match, the engine selects the nearest available tier. Use `--backend` to restrict the choice to one provider or `--model` to request a specific model.
+Gateway tiers are minimum requirements. Use `auto` to delegate selection to the gateway policy. For standard CLI workers, `--tier` requests the nearest available level. Use `--backend` to restrict the choice to one provider or `--model` to request a specific model.
 
 **Model tier and reasoning effort are separate settings.** For Codex, the engine checks whether the model supports the selected tier as a `model_reasoning_effort` value. If it doesn’t, the engine uses the model’s default. Other adapters omit this parameter.
 

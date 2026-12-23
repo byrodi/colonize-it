@@ -406,6 +406,6 @@ export function setCrew(members) {
   memberProfiles = new Map(members.map(member => [String(member.name).toLowerCase(), member]));
 }
 export function renderTierBadge(tier) {
-  const name = ['low','medium','high'].includes(tier) ? tier : 'medium';
+  const name = ['auto','low','medium','high'].includes(tier) ? tier : 'medium';
   return '<b class="rank '+name+'">'+(name === 'medium' ? 'MED' : name.toUpperCase())+'</b>';
 }

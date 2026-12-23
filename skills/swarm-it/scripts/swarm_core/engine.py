@@ -350,6 +350,18 @@ class SwarmEngine:
     def _action_models(self, **kwargs: Any) -> dict[str, Any]:
         include_all = bool(kwargs.get("all", False))
         backend = kwargs.get("backend")
+        if backend == "gateway":
+            from adapters.gateway_adapter import list_routes
+            routes = list_routes()["data"]
+            return {
+                "ok": True,
+                "models": [
+                    dict(row, backend="gateway", default=False, name=row.get("name") or row["id"],
+                         tier=row.get("tier") or "unrated", available=row.get("ready") is True)
+                    for row in routes if isinstance(row, dict) and isinstance(row.get("id"), str)
+                    and (include_all or row.get("ready") is True)
+                ],
+            }
         return {
             "ok": True,
             "models": [m for m in catalog(self.store.load_swarm(), backend) if include_all or m["available"]],
@@ -451,6 +463,10 @@ class SwarmEngine:
             if fork_source is not None and fork_source not in members_by_name:
                 raise SwarmValidationError(f"Fork source '{fork_source}' does not exist in swarm roster.")
 
+            if raw_backend and normalize_backend(raw_backend) == "gateway":
+                raw_backend = "gateway"
+                if raw_model or fork_source:
+                    raise SwarmValidationError("Gateway workers accept only tier routing and fresh context")
             if kwargs.get("tier") and not raw_model:
                 choice = select_model(catalog(state, raw_backend), kwargs["tier"], raw_backend)
                 raw_model, raw_backend = choice["id"], choice["backend"]
@@ -674,6 +690,14 @@ class SwarmEngine:
             old_backend = str(target.get("backend", "codex"))
             old_model = str(target.get("model", ""))
 
+            if old_backend == "gateway" and not req_backend:
+                req_backend = "gateway"
+                if not kwargs.get("tier") and not req_model:
+                    raise SwarmValidationError("Specify a gateway tier or an explicit backend")
+            if req_backend and normalize_backend(req_backend) == "gateway":
+                req_backend = "gateway"
+                if req_model:
+                    raise SwarmValidationError("Choose a gateway tier with --tier")
             if kwargs.get("tier") and not req_model:
                 choice = select_model(catalog(state, req_backend), kwargs["tier"], req_backend)
                 req_model, req_backend = choice["id"], choice["backend"]
